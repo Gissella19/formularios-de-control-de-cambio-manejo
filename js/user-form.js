@@ -69,7 +69,8 @@
       if (b.hasAttribute('data-edit')) { go(parseInt(b.getAttribute('data-edit'), 10)); return; }
       const actions = {
         prev: () => go(cur - 1), next: onNext, print: () => window.print(), example: fillExample,
-        hist: () => App.openHistory(), new: () => { nuevo(); App.show('form'); },
+        hist: () => (user && user.publico && last ? App.openTrack(last.id) : App.openHistory()),
+        new: () => { nuevo(); App.show('form'); },
       };
       if (actions[b.getAttribute('data-act')]) actions[b.getAttribute('data-act')]();
     });
@@ -94,8 +95,10 @@
   }
 
   function prefill() {
-    q('nombre').value = user.name;
-    q('correo').value = user.email;
+    if (!user.publico) {
+      q('nombre').value = user.name;
+      q('correo').value = user.email;
+    }
     if (q('uCodigoDisplay')) q('uCodigoDisplay').textContent = App.store.nextId('RFC');
   }
 
@@ -237,16 +240,19 @@
       return;
     }
     const ahora = new Date().toISOString();
+    const actor = user.publico
+      ? { usuario: 'publico', nombre: val('nombre'), correo: val('correo'), rol: 'usuario' }
+      : { usuario: user.usuario, nombre: user.name, correo: user.email, rol: user.role };
     const r = Object.assign(formRecord(), {
       id: App.store.nextId('RFC'),
       tipo: 'usuario',
       estado: App.Workflow.INITIAL,
       creada: ahora,
       actualizada: ahora,
-      actividad: [App.Workflow.activity('creada', user)],
+      actividad: [App.Workflow.activity('creada', actor)],
       titulo: val('titulo'),
       fechaDeseada: val('fecha'),
-      autor: { usuario: user.usuario, nombre: user.name, correo: user.email, rol: user.role },
+      autor: actor,
     });
     r.secciones = buildSections(r);
     App.store.save(r);
@@ -258,6 +264,8 @@
     q('uDoneId').textContent = 'Solicitud ' + r.id + ' enviada';
     q('uDoneTxt').textContent =
       'Importancia ' + r.prioridad.toLowerCase() + '. Estado: Recibida. Guarde este número para consultar el avance con el equipo de control de cambios.';
+    const histBtn = root.querySelector('[data-act="hist"]');
+    if (histBtn) histBtn.textContent = user.publico ? 'Ver seguimiento' : 'Ver historial';
     q('uDoneSummary').innerHTML = App.sectionsHTML(r.secciones, false);
     paint();
     App.show('form');

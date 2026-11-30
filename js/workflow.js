@@ -88,10 +88,68 @@
   /* Versionamiento semántico: normal o estándar → Minor o Major; emergencia → Patch. */
   const versionOptions = (rec) => (String(claseOf(rec)).toLowerCase().startsWith('eme') ? ['Patch'] : ['Minor', 'Major']);
   const SEMVER = /^v?\d+\.\d+\.\d+$/;
+  const QUORUM = 2;
+
+  const MACRO_STAGES = [
+    { id: 'envio', label: 'Envío' },
+    { id: 'planificacion', label: 'Planificación' },
+    { id: 'aprobacion', label: 'Aprobación' },
+    { id: 'implementacion', label: 'Implementación' },
+    { id: 'revision', label: 'Revisión' },
+    { id: 'cierre', label: 'Cierre' },
+  ];
+
+  function quorumInfo(rec) {
+    const votos = Array.isArray(rec && rec.votos) ? rec.votos : [];
+    const aprobar = votos.filter((v) => v.voto === 'aprobar');
+    const rechazar = votos.filter((v) => v.voto === 'rechazar');
+    return { votos, aprobar, rechazar, required: QUORUM, reached: aprobar.length >= QUORUM };
+  }
+
+  function macroStepState(rec) {
+    const est = normalize(rec && rec.estado);
+    const hasVotes = quorumInfo(rec).votos.length > 0;
+    if (est === 'Implementada') return { idx: 5, allDone: true, status: 'ok' };
+    if (est === 'Rechazada') return { idx: 5, allDone: false, status: 'bad' };
+    if (est === 'Revisión de PR') return { idx: 4, allDone: false, status: 'ok' };
+    if (est === 'En implementación' || est === 'Aprobada') return { idx: 3, allDone: false, status: 'ok' };
+    if (est === 'En revisión' && hasVotes) return { idx: 2, allDone: false, status: 'ok' };
+    if (est === 'Cambios solicitados') return { idx: 1, allDone: false, status: 'warn' };
+    if (est === 'Recibida' && hasVotes) return { idx: 2, allDone: false, status: 'ok' };
+    return { idx: 1, allDone: false, status: 'ok' };
+  }
+
+  function macroStepperHTML(rec) {
+    const st = macroStepState(rec);
+    return (
+      '<ol class="macro-stepper" aria-label="Ciclo de vida del cambio">' +
+      MACRO_STAGES.map((s, i) => {
+        const done = st.allDone || i < st.idx;
+        const cur = !st.allDone && i === st.idx;
+        const cls = 'macro-step' +
+          (done ? ' done' : '') +
+          (cur ? ' current ' + st.status : '');
+        const badge = done ? '✓' : (i + 1);
+        return (
+          '<li class="' + cls + '">' +
+            '<span class="macro-dot" aria-hidden="true">' + badge + '</span>' +
+            '<span class="macro-lbl">' + App.esc(s.label) + '</span>' +
+          '</li>'
+        );
+      }).join('') +
+      '</ol>'
+    );
+  }
 
   /* Requisitos para pasar a un estado. Devuelve el mensaje de lo que falta ('' si todo está bien). */
   function guard(rec, to) {
     const from = normalize(rec.estado);
+    if (to === 'Aprobada') {
+      const q = quorumInfo(rec);
+      if (!q.reached) {
+        return 'Se requieren al menos ' + q.required + ' votos aprobatorios del comité (actual: ' + q.aprobar.length + '/' + q.required + ').';
+      }
+    }
     if (to === 'En implementación' && from === 'Aprobada') {
       if (!rec.implementador) return 'Primero debe asignarse un desarrollador.';
       if (!rec.git || !rec.git.rama) return 'Registre primero la rama de trabajo.';
@@ -117,10 +175,14 @@
     INITIAL,
     STATES,
     SEMVER,
+    QUORUM,
+    MACRO_STAGES,
     normalize,
     info,
     claseOf,
     versionOptions,
+    quorumInfo,
+    macroStepperHTML,
     guard,
     /* Transiciones que puede ejecutar un rol ('comite' | 'dev') desde un estado. */
     transitionsFrom: (estado, by) => (TRANSITIONS[normalize(estado)] || []).filter((t) => (t.by || 'comite') === (by || 'comite')),

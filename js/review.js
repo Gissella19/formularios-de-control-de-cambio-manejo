@@ -389,6 +389,57 @@
     return '<div class="side-row"><dt>' + App.esc(label) + '</dt><dd>' + html + '</dd></div>';
   }
 
+  /* Votación colegiada del CCB: mínimo 2 votos aprobatorios de miembros distintos para aprobar. */
+  function votingCard(rec, user) {
+    const est = W().normalize(rec.estado);
+    const canVoteState = ['Recibida', 'En revisión', 'Cambios solicitados'].indexOf(est) >= 0;
+    const q = W().quorumInfo(rec);
+    if (!canVoteState && q.votos.length === 0) return '';
+
+    const comite = isCommittee(user);
+    const myVote = user ? q.votos.find((v) => v.usuario === user.usuario) : null;
+    const pct = Math.min(100, Math.round((q.aprobar.length / q.required) * 100));
+
+    const listHTML = q.votos.length
+      ? '<ul class="vote-list">' +
+          q.votos.map((v) =>
+            '<li class="vote-item">' +
+              '<span class="avatar" aria-hidden="true">' + App.esc(initials(v.nombre)) + '</span>' +
+              '<span class="vote-name">' + App.esc(v.nombre) + '</span>' +
+              '<span class="vote-badge ' + (v.voto === 'aprobar' ? 'ok' : 'bad') + '">' + (v.voto === 'aprobar' ? 'Aprobar' : 'Rechazar') + '</span>' +
+            '</li>').join('') +
+        '</ul>'
+      : '<p class="side-note" style="margin:6px 0">Aún no hay votos registrados del comité.</p>';
+
+    const actionsHTML = comite && canVoteState
+      ? '<div class="side-actions">' +
+          '<button type="button" class="btn sm ' + (myVote && myVote.voto === 'aprobar' ? 'tr-ok' : 'sec') + '" data-vote="aprobar">' +
+            (myVote && myVote.voto === 'aprobar' ? '✓ Votaste Aprobar' : 'Votar Aprobar') +
+          '</button>' +
+          '<button type="button" class="btn sm ' + (myVote && myVote.voto === 'rechazar' ? 'tr-danger' : 'sec') + '" data-vote="rechazar">' +
+            (myVote && myVote.voto === 'rechazar' ? '✕ Votaste Rechazar' : 'Votar Rechazar') +
+          '</button>' +
+        '</div>'
+      : '';
+
+    return (
+      '<div class="side-card" id="quorumCard">' +
+        '<div class="vote-head">' +
+          '<h3 class="side-h" style="margin:0">Quórum del Comité (CCB)</h3>' +
+          '<span class="vote-counter ' + (q.reached ? 'ok' : 'pending') + '">' + q.aprobar.length + '/' + q.required + '</span>' +
+        '</div>' +
+        '<div class="vote-bar" aria-hidden="true"><i style="width:' + pct + '%;background:' + (q.reached ? 'var(--okc)' : '#f59e0b') + '"></i></div>' +
+        '<p class="side-note">' +
+          (q.reached
+            ? 'Quórum alcanzado (mínimo ' + q.required + ' votos aprobatorios). Ya se puede aprobar la solicitud.'
+            : 'Se requieren mínimo <b>' + q.required + ' votos aprobatorios</b> de miembros distintos antes de aprobar.') +
+        '</p>' +
+        listHTML +
+        actionsHTML +
+      '</div>'
+    );
+  }
+
   /* Rollout y Backout: el comité puede ampliarlos antes de pasar la solicitud a ejecución. */
   function plansCard(rec, comite) {
     if (!comite || rec.tipo !== 'tecnica' || W().isClosed(rec.estado)) return '';
@@ -499,6 +550,7 @@
     if (comite) html += reviewControls(rec, user, asg, mine);
     html += '</div>';
 
+    html += votingCard(rec, user);
     html += plansCard(rec, comite);
     html += implementationCard(rec, comite);
     html += App.GitBranch.cardHTML(rec, user);
@@ -555,6 +607,9 @@
           ' en <b>' + App.esc(a.repositorio) + '</b>.';
       case 'implementador':
         return a.a ? 'asignó la implementación a <b>' + App.esc(a.a) + '</b>.' : 'quitó la asignación del desarrollador.';
+      case 'voto':
+        return 'emitió su voto de comité: <span class="vote-badge ' + (a.voto === 'aprobar' ? 'ok' : 'bad') + '">' +
+          (a.voto === 'aprobar' ? 'Aprobar' : 'Rechazar') + '</span>.';
       case 'comentario':
         return 'comentó:<div class="act-text">' + App.esc(a.texto) + '</div>';
       default:
@@ -590,10 +645,49 @@
 
   function renderDetail(rec, user) {
     curId = rec.id;
+    if ($('detailMacroSteps')) $('detailMacroSteps').innerHTML = W().macroStepperHTML(rec);
+    const est = W().normalize(rec.estado);
+    if ($('detailStatus')) {
+      $('detailStatus').textContent = est.toUpperCase();
+      $('detailStatus').classList.toggle('ok', est === 'Aprobada' || est === 'Implementada');
+      $('detailStatus').classList.toggle('bad', est === 'Rechazada');
+    }
     $('detailSide').innerHTML = sideHTML(rec, user);
     $('detailImpl').innerHTML = App.Impl.mainHTML(rec, user);
     $('detailImpl').hidden = !$('detailImpl').innerHTML;
     $('detailActivity').innerHTML = activityHTML(rec, user);
+  }
+
+  function castVote(voto) {
+    const rec = App.store.get(curId);
+    if (!rec || !isCommittee(App.user)) return;
+    const est = W().normalize(rec.estado);
+    if (['Recibida', 'En revisión', 'Cambios solicitados'].indexOf(est) < 0) {
+      App.toastWarning('La votación solo está disponible antes de aprobar o rechazar.');
+      return;
+    }
+    const upd = App.store.update(curId, (r) => {
+      const votos = Array.isArray(r.votos) ? r.votos.slice() : [];
+      const idx = votos.findIndex((v) => v.usuario === App.user.usuario);
+      const entry = {
+        usuario: App.user.usuario,
+        nombre: App.user.name,
+        voto,
+        fecha: new Date().toISOString(),
+      };
+      if (idx >= 0) votos[idx] = entry;
+      else votos.push(entry);
+      r.votos = votos;
+      W().log(r, W().activity('voto', App.user, { voto }));
+    });
+    if (!upd) return;
+    renderDetail(upd, App.user);
+    const q = W().quorumInfo(upd);
+    if (voto === 'aprobar' && q.reached) {
+      App.toastSuccess('Voto registrado (' + q.aprobar.length + '/' + q.required + '). Quórum alcanzado: ya podés aprobar.');
+    } else {
+      App.toastSuccess('Voto registrado (' + q.aprobar.length + '/' + q.required + ' aprobatorios).');
+    }
   }
 
   function assignReview(usuario) {
@@ -680,6 +774,8 @@
     $('detailSide').addEventListener('click', (e) => {
       const t = e.target.closest('[data-trans]');
       if (t) { transition(curId, t.getAttribute('data-trans')); return; }
+      const vt = e.target.closest('[data-vote]');
+      if (vt) { castVote(vt.getAttribute('data-vote')); return; }
       const ar = e.target.closest('[data-assign-rev]');
       if (ar) {
         const k = ar.getAttribute('data-assign-rev');

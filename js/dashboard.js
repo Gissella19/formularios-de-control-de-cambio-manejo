@@ -126,9 +126,18 @@
   }
 
   /* ---------- Lectura y aplicación de filtros ---------- */
+  function normTxt(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+  }
+
   function readFilters() {
     const val = (id, def) => ($(id) ? $(id).value : def);
     return {
+      query: val('dashSearch', ''),
       dev: val('dashFilterDev', 'todos'),
       comite: val('dashFilterComite', 'todos'),
       clase: val('dashFilterClase', 'todos'),
@@ -143,7 +152,25 @@
   }
 
   function filterRecords(list, f) {
+    const tokens = normTxt(f.query).split(/\s+/).filter(Boolean);
     return list.filter((r) => {
+      if (tokens.length) {
+        const sol = App.History && App.History.getSolicitante ? App.History.getSolicitante(r) : '';
+        const dev = getDevActor(r);
+        const corpus = normTxt([
+          r.id,
+          r.titulo,
+          getClase(r),
+          r.estado,
+          r.prioridad,
+          sol,
+          r.autor && r.autor.nombre,
+          dev && dev.nombre,
+          getRiesgo(r),
+          getAmbiente(r),
+        ].join(' '));
+        if (!tokens.every((t) => corpus.includes(t))) return false;
+      }
       if (f.dev && f.dev !== 'todos') {
         const d = getDevActor(r);
         if (f.dev === 'sin') {
@@ -518,12 +545,14 @@
     ].forEach((id) => {
       if ($(id)) $(id).value = 'todos';
     });
+    if ($('dashSearch')) $('dashSearch').value = '';
     if ($('dashDateFrom')) $('dashDateFrom').value = '';
     if ($('dashDateTo')) $('dashDateTo').value = '';
     updateView();
   }
 
   function init() {
+    if ($('dashSearch')) $('dashSearch').addEventListener('input', updateView);
     const ids = [
       'dashFilterDev', 'dashFilterComite', 'dashFilterClase', 'dashFilterTipo',
       'dashFilterSituacion', 'dashFilterPrioridad', 'dashFilterRiesgo', 'dashFilterAmbiente',

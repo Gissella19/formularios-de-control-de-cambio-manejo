@@ -11,34 +11,66 @@
   </head>
 
   <body>
-    <!-- ============================ LOGIN ============================ -->
+    <!-- ============================ LOGIN Y PORTAL PÚBLICO ============================ -->
     <main id="login-view" class="login">
-      <form id="loginForm" class="login-card" novalidate>
-        <h1>Solicitud de cambio</h1>
-        <p class="lead">Inicie sesión para continuar.</p>
-        <div class="f">
-          <label class="l req" for="lg-user">Usuario</label>
-          <input
-            id="lg-user"
-            autocomplete="username"
-            autocapitalize="off"
-            spellcheck="false"
-          />
-        </div>
-        <div class="f">
-          <label class="l req" for="lg-pass">Contraseña</label>
-          <input id="lg-pass" type="password" autocomplete="current-password" />
-        </div>
-        <div class="msg" id="lg-error" role="alert" hidden></div>
-        <button class="btn block" type="submit">Ingresar</button>
-        <p class="demo">
-          Cuentas de prueba: <b>dev</b> / dev123 (desarrollador) ·
-          <b>dev2</b> / dev123 · <b>usuario</b> / user123 ·
-          <b>comite</b> / comite123 (presidente del comité) ·
-          <b>gisselle</b> / gisselle123 · <b>diego</b> / diego123 ·
-          <b>fernando</b> / fernando123 (miembros)
-        </p>
-      </form>
+      <div class="login-portal">
+        <section class="login-card portal-card" aria-label="Portal de clientes sin cuenta">
+          <span class="portal-badge">Acceso público · Sin cuenta</span>
+          <h1>Portal de Clientes</h1>
+          <p class="lead">
+            Envíe una solicitud de cambio o consulte el avance de su ticket con el código asignado.
+          </p>
+          <button type="button" class="btn block" id="btnPublicForm">
+            + Solicitar un cambio
+          </button>
+
+          <form id="trackForm" class="track-box" novalidate>
+            <label class="l" for="trackCodeInput">Seguimiento de solicitud</label>
+            <div class="track-row">
+              <input
+                id="trackCodeInput"
+                class="mono"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Ej: RFC-2026-0001"
+                aria-label="Código de solicitud para seguimiento"
+              />
+              <button type="submit" class="btn sec" id="btnTrackSearch">
+                Consultar
+              </button>
+            </div>
+            <div class="msg" id="track-error" role="alert" hidden></div>
+          </form>
+        </section>
+
+        <form id="loginForm" class="login-card" novalidate>
+          <span class="portal-badge internal">Equipo técnico y Comité</span>
+          <h1>Iniciar sesión</h1>
+          <p class="lead">Acceso para desarrolladores y miembros del CCB.</p>
+          <div class="f">
+            <label class="l req" for="lg-user">Usuario</label>
+            <input
+              id="lg-user"
+              autocomplete="username"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </div>
+          <div class="f">
+            <label class="l req" for="lg-pass">Contraseña</label>
+            <input id="lg-pass" type="password" autocomplete="current-password" />
+          </div>
+          <div class="msg" id="lg-error" role="alert" hidden></div>
+          <button class="btn block" type="submit">Ingresar</button>
+          <p class="demo">
+            Cuentas de prueba: <b>dev</b> / dev123 (desarrollador) ·
+            <b>dev2</b> / dev123 · <b>usuario</b> / user123 ·
+            <b>comite</b> / comite123 (presidente del comité) ·
+            <b>gisselle</b> / gisselle123 · <b>diego</b> / diego123 ·
+            <b>fernando</b> / fernando123 (miembros)
+          </p>
+        </form>
+      </div>
     </main>
 
     <!-- ============================ APLICACIÓN ============================ -->
@@ -79,7 +111,7 @@
             </div>
             <div class="hist-actions">
               <button type="button" class="btn sec sm btn-dash-nav" id="btnHistDash">
-                📊 Dashboard BI
+                📊 Reportes BI
               </button>
               <button type="button" class="btn btn-new" id="btnHistNew">
                 + Nueva solicitud
@@ -178,6 +210,7 @@
               Imprimir / Guardar PDF
             </button>
           </div>
+          <div id="detailMacroSteps" class="macro-stepper-wrap"></div>
           <div class="detail-layout">
             <div class="detail-main">
               <div class="print-doc-header">
@@ -229,6 +262,16 @@
 
           <!-- Filtros del Dashboard -->
           <div class="dash-filter-bar" id="dashFilterBar">
+            <div class="dash-filter-field dash-filter-search">
+              <label for="dashSearch">Buscar</label>
+              <input
+                type="text"
+                id="dashSearch"
+                class="hist-filter-select"
+                placeholder="N.º, título, solicitante..."
+                autocomplete="off"
+              />
+            </div>
             <div class="dash-filter-field">
               <label for="dashFilterDev">Desarrollador</label>
               <select id="dashFilterDev" class="hist-filter-select">
@@ -387,6 +430,33 @@
               No hay cambios que coincidan con los filtros seleccionados.
             </p>
           </div>
+        </div>
+      </section>
+
+      <!-- Vista 5: Seguimiento público de solicitud (Cliente sin cuenta) -->
+      <section id="view-track" hidden>
+        <div class="panel">
+          <div class="toolbar">
+            <button type="button" class="btn-ghost-back" id="btnTrackBack">
+              <span class="back-arrow" aria-hidden="true">←</span> Volver al inicio
+            </button>
+            <span class="spacer"></span>
+            <span class="rolebadge">Consulta pública</span>
+          </div>
+          <div class="track-header">
+            <div>
+              <span class="mono hist-code" id="trackCodeDisplay"></span>
+              <h2 id="trackTitle" class="detail-title" style="margin-top:4px;"></h2>
+              <p class="lead" id="trackMeta"></p>
+            </div>
+            <div id="trackStatusPill"></div>
+          </div>
+          <div id="trackMacroSteps" class="macro-stepper-wrap"></div>
+          <div id="trackSummary" class="track-summary-grid"></div>
+          <section class="activity" aria-label="Avance público de la solicitud">
+            <h3 class="act-h">Historial de avance</h3>
+            <ol class="timeline" id="trackTimeline"></ol>
+          </section>
         </div>
       </section>
 
