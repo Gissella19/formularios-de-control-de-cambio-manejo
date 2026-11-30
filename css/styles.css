@@ -1536,6 +1536,8 @@ button.btn.tr-neutral:hover{background:var(--soft)}
 .git-cmd{margin:6px 0 0;padding:6px 8px;background:#0f172a;color:#e2e8f0;border-radius:5px;font:.74rem/1.45 Consolas,Monaco,"Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 #gitCard .f{margin-bottom:8px}
 #gitCard .side-actions{margin-top:6px}
+.git-token-box{margin-top:8px;font-size:.75rem;color:var(--mute)}
+.git-token-box summary{cursor:pointer;user-select:none;color:var(--brand-d);font-weight:600}
 
 /* ---------- Implementación y revisión del Pull Request ---------- */
 .impl-log{margin-top:18px}

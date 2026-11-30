@@ -54,7 +54,10 @@
       leadReviewer: { min: 4 },
       departamento: {},
       correo: { re: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, msg: 'Ingrese un correo válido.' },
-      repositorio: { re: /^[\w.-]+\/[\w.-]+$/, msg: 'Use el formato organizacion/repositorio.' },
+      repositorio: {
+        re: /^(?:https?:\/\/github\.com\/|git@github\.com:)?[\w.-]+\/[\w.-]+(?:\.git)?\/?$/i,
+        msg: 'Use organizacion/repositorio o URL de GitHub (https://github.com/org/repo.git).',
+      },
       ramaOrigen: { re: /^\S{2,}$/, msg: 'Nombre de rama no válido (sin espacios).' },
       ramaDestino: {},
       sistema: { min: 3 },

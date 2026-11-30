@@ -22,6 +22,26 @@
   const API = 'https://api.github.com';
   const PROTECTED = ['main', 'master', 'develop', 'development', 'production', 'release'];
   const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+  const TOKEN_KEY = 'gh-session-token';
+
+  function getToken() {
+    try { return window.sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+  }
+  function setToken(t) {
+    try {
+      const v = String(t || '').trim();
+      if (v) window.sessionStorage.setItem(TOKEN_KEY, v);
+      else window.sessionStorage.removeItem(TOKEN_KEY);
+    } catch (e) {}
+  }
+
+  /* Acepta organizacion/repositorio, https://github.com/org/repo(.git) o git@github.com:org/repo.git */
+  function normalizeRepo(raw) {
+    let v = String(raw || '').trim();
+    v = v.replace(/^https?:\/\/github\.com\//i, '').replace(/^git@github\.com:/i, '');
+    v = v.replace(/\/tree\/.*$/i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+    return v;
+  }
 
   /* ---------- Reglas ---------- */
   /* Quién puede editar la rama: el comité mientras el cambio no esté cerrado; el desarrollador asignado mientras trabaja. */
@@ -37,8 +57,9 @@
   const starts = (rec, mode) => mode === 'dev' && App.Workflow.normalize(rec.estado) === 'Aprobada';
 
   function repoError(repo) {
-    if (!repo) return 'Indique el repositorio.';
-    if (!REPO_RE.test(repo)) return 'Use el formato organizacion/repositorio.';
+    const clean = normalizeRepo(repo);
+    if (!clean) return 'Indique el repositorio.';
+    if (!REPO_RE.test(clean)) return 'Use organizacion/repositorio o URL https://github.com/org/repo.git.';
     return '';
   }
 
@@ -116,7 +137,14 @@
           '<button type="button" class="btn sm sec" data-git="suggest">Sugerir nombre</button>' +
           '<button type="button" class="btn sm sec" data-git="load">Cargar ramas de GitHub</button>' +
           '<button type="button" class="btn sm sec" data-git="verify">Verificar en GitHub</button>' +
+          '<button type="button" class="btn sm sec" data-git="create">Crear rama en remoto</button>' +
         '</div>' +
+        '<details class="git-token-box">' +
+          '<summary>Token GitHub (opcional para crear ramas en remoto desde aquí)</summary>' +
+          '<div class="f" style="margin-top:6px;">' +
+            '<input id="gitTokenInput" type="password" class="mono" autocomplete="off" placeholder="ghp_... (se guarda solo en esta sesión)" value="' + App.esc(getToken()) + '" />' +
+          '</div>' +
+        '</details>' +
         (starts(rec, mode) ? '<p class="side-note">Al guardar la rama, la solicitud pasa a «En implementación».</p>' : '') +
         (mode === 'comite' ? '<p class="side-note">Puede dejar la rama definida; el desarrollador la confirmará para iniciar la implementación.</p>' : '') +
         '<p class="side-note">Consulta la API pública de GitHub (solo lectura). Los repositorios privados no se pueden consultar.</p>' +
@@ -140,12 +168,18 @@
   }
 
   /* ---------- API de GitHub ---------- */
-  async function gh(path) {
+  async function gh(path, opts) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+    const token = getToken();
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (opts && opts.body) headers['Content-Type'] = 'application/json';
     try {
       return await window.fetch(API + path, {
-        headers: { Accept: 'application/vnd.github+json' },
+        method: (opts && opts.method) || 'GET',
+        headers,
+        body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
         signal: ctrl ? ctrl.signal : undefined,
       });
     } finally {
@@ -161,7 +195,75 @@
   const failed = () => 'No se pudo conectar con GitHub. Revise su conexión a internet.';
 
   function readInputs() {
-    return { repo: ($('gitRepo').value || '').trim(), rama: ($('gitBranch').value || '').trim() };
+    const rawRepo = $('gitRepo') ? $('gitRepo').value : '';
+    const repo = normalizeRepo(rawRepo);
+    if ($('gitRepo') && repo && rawRepo.trim() !== repo && REPO_RE.test(repo)) {
+      $('gitRepo').value = repo;
+    }
+    return { repo, rama: ($('gitBranch') ? $('gitBranch').value : '').trim() };
+  }
+
+  function expectedBaseBranch(rec, rama) {
+    if (String(rama || '').toLowerCase().startsWith('hotfix/')) return 'main';
+    if (rec && String(App.Workflow.claseOf(rec)).toLowerCase().startsWith('eme')) return 'main';
+    return 'develop';
+  }
+
+  async function createRemoteBranch(rec, silentIfNoToken) {
+    const { repo, rama } = readInputs();
+    const err = repoError(repo) || branchError(rama);
+    showErr(err);
+    if (err) return false;
+
+    const token = getToken();
+    const base = expectedBaseBranch(rec, rama);
+    if (!token) {
+      if (!silentIfNoToken) {
+        showMsg('warn',
+          'Para crear la rama directo en GitHub ingresá tu Token GitHub arriba (o creala en local con):' +
+          '<pre class="git-cmd">git fetch origin\ngit checkout -b ' + App.esc(rama) + ' origin/' + App.esc(base) + '\ngit push -u origin ' + App.esc(rama) + '</pre>');
+      }
+      return false;
+    }
+
+    showMsg('info', 'Creando rama «' + App.esc(rama) + '» desde «' + App.esc(base) + '» en GitHub…');
+    try {
+      const checkRes = await gh('/repos/' + repo + '/branches/' + rama.split('/').map(encodeURIComponent).join('/'));
+      if (checkRes.ok) {
+        showMsg('ok', 'La rama <code>' + App.esc(rama) + '</code> ya existe en GitHub. Podés hacer <code>git fetch</code> en local.');
+        return true;
+      }
+      let baseRes = await gh('/repos/' + repo + '/git/ref/heads/' + encodeURIComponent(base));
+      if (!baseRes.ok && base !== 'main') {
+        baseRes = await gh('/repos/' + repo + '/git/ref/heads/main');
+      }
+      if (!baseRes.ok) {
+        showMsg('', '');
+        showErr('No se pudo leer la rama base en GitHub (' + baseRes.status + '). Revisá el repositorio o el token.');
+        return false;
+      }
+      const baseData = await baseRes.json();
+      const sha = baseData && baseData.object && baseData.object.sha;
+      if (!sha) { showErr('No se encontró el commit base en GitHub.'); return false; }
+
+      const createRes = await gh('/repos/' + repo + '/git/refs', {
+        method: 'POST',
+        body: { ref: 'refs/heads/' + rama, sha },
+      });
+      if (!createRes.ok) {
+        const errJson = await createRes.json().catch(() => ({}));
+        showMsg('', '');
+        showErr('GitHub rechazó la creación (' + createRes.status + '): ' + (errJson.message || 'verificá permisos Contents: write del token.'));
+        return false;
+      }
+      showMsg('ok', 'Rama <code>' + App.esc(rama) + '</code> creada en GitHub desde <code>' + App.esc(base) + '</code>. Ya podés ejecutar <code>git fetch</code> en local.');
+      App.toastSuccess('Rama ' + rama + ' creada en el remoto de GitHub.');
+      return true;
+    } catch (e) {
+      showMsg('', '');
+      showErr(failed());
+      return false;
+    }
   }
 
   async function loadBranches() {
@@ -287,13 +389,18 @@
       const act = b.getAttribute('data-git');
       const rec = App.store.get(App.Review.current());
       if (!rec) return;
-      if (act === 'save') save();
+      if (act === 'save') {
+        if (getToken()) { createRemoteBranch(rec, true); }
+        save();
+      }
       else if (act === 'suggest') { $('gitBranch').value = suggest(rec); showErr(''); $('gitBranch').focus(); }
       else if (act === 'load') loadBranches();
       else if (act === 'verify') verifyBranch(rec);
+      else if (act === 'create') createRemoteBranch(rec, false);
     });
     $('detailSide').addEventListener('input', (e) => {
       if (e.target.id === 'gitRepo' || e.target.id === 'gitBranch') showErr('');
+      if (e.target.id === 'gitTokenInput') setToken(e.target.value);
     });
   }
 
