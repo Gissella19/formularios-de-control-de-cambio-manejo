@@ -13,10 +13,10 @@
 
   App.user = null;
   App.form = null;       // módulo de formulario activo (DevForm | UserForm)
-  App.view = 'login';    // 'login' | 'form' | 'hist' | 'detail'
+  App.view = 'login';    // 'login' | 'form' | 'hist' | 'detail' | 'dash'
 
   const ROLE_LABEL = App.ROLE_LABEL;
-  const VIEWS = ['form', 'hist', 'detail'];
+  const VIEWS = ['form', 'hist', 'detail', 'dash'];
 
   /* ---------- Cambio de vista ---------- */
   App.show = function (name) {
@@ -27,6 +27,7 @@
     appView.classList.toggle('layout-form', isForm);
     appView.classList.toggle('layout-hist', name === 'hist');
     appView.classList.toggle('layout-detail', name === 'detail');
+    appView.classList.toggle('layout-dash', name === 'dash');
     appView.classList.toggle('layout-comite', !!App.user && App.user.role === 'comite');
     if ($('app-sidebar')) $('app-sidebar').hidden = !isForm;
     App.renderNav();
@@ -36,6 +37,11 @@
   App.openHistory = function () {
     App.History.render(App.user);
     App.show('hist');
+  };
+
+  App.openDashboard = function () {
+    if (App.Dashboard) App.Dashboard.render(App.user);
+    App.show('dash');
   };
 
   App.newRequest = function () {
@@ -111,6 +117,7 @@
     if ($('whoRole')) $('whoRole').textContent = roleTxt;
     if ($('formRoleBadge')) $('formRoleBadge').textContent = roleTxt;
     if ($('histRoleBadge')) $('histRoleBadge').textContent = roleTxt;
+    if ($('dashRoleBadge')) $('dashRoleBadge').textContent = roleTxt;
     // El comité no crea solicitudes: solo las gestiona.
     App.form = user.role === 'desarrollador' ? App.DevForm : user.role === 'usuario' ? App.UserForm : null;
     const mountPoint = $('form-mount-point') || $('view-form');
@@ -138,8 +145,10 @@
     App.Review.init();
     App.GitBranch.init();
     App.Impl.init();
+    if (App.Dashboard) App.Dashboard.init();
     if ($('btnLogout')) $('btnLogout').addEventListener('click', App.logout);
     if ($('btnLogoutHist')) $('btnLogoutHist').addEventListener('click', App.logout);
+    if ($('btnLogoutDash')) $('btnLogoutDash').addEventListener('click', App.logout);
     if ($('btnLogoutForm')) $('btnLogoutForm').addEventListener('click', App.logout);
     if ($('btnSideBack')) $('btnSideBack').addEventListener('click', App.openHistory);
     if ($('btnFormBack')) $('btnFormBack').addEventListener('click', App.openHistory);

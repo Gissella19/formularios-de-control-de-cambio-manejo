@@ -78,6 +78,9 @@
               <span id="histRoleBadge" class="rolebadge"></span>
             </div>
             <div class="hist-actions">
+              <button type="button" class="btn sec sm btn-dash-nav" id="btnHistDash">
+                📊 Dashboard BI
+              </button>
               <button type="button" class="btn btn-new" id="btnHistNew">
                 + Nueva solicitud
               </button>
@@ -190,6 +193,199 @@
               <section class="activity" id="detailActivity" aria-label="Actividad de la solicitud"></section>
             </div>
             <aside class="detail-side" id="detailSide" aria-label="Gestión de la solicitud"></aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- Vista 4: Dashboard / Reportes BI -->
+      <section id="view-dash" hidden>
+        <div class="panel">
+          <div class="hist-header">
+            <div class="hist-brand">
+              <button type="button" class="btn-ghost-back" id="btnDashBack">
+                <span class="back-arrow" aria-hidden="true">←</span> Volver al historial
+              </button>
+              <span id="dashRoleBadge" class="rolebadge"></span>
+            </div>
+            <div class="hist-actions">
+              <button type="button" class="btn sec sm" id="btnDashPrint">
+                Imprimir reporte
+              </button>
+              <button type="button" class="linkbtn" id="btnLogoutDash">
+                Cerrar sesión
+              </button>
+            </div>
+          </div>
+
+          <div class="head">
+            <div>
+              <h2>Dashboard de Control de Cambios (BI)</h2>
+              <p class="lead" id="dashLead">
+                Indicadores gerenciales en tiempo real sobre cambios gestionados, emergencias, estados y versionamiento.
+              </p>
+            </div>
+            <div class="hist-count-badge" id="dashCount" aria-live="polite"></div>
+          </div>
+
+          <!-- Filtros del Dashboard -->
+          <div class="dash-filter-bar" id="dashFilterBar">
+            <div class="dash-filter-field">
+              <label for="dashFilterDev">Desarrollador</label>
+              <select id="dashFilterDev" class="hist-filter-select">
+                <option value="todos">Todos los desarrolladores</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterComite">Comité CCB</label>
+              <select id="dashFilterComite" class="hist-filter-select">
+                <option value="todos">Todo el comité</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterClase">Clase</label>
+              <select id="dashFilterClase" class="hist-filter-select">
+                <option value="todos">Todas las clases</option>
+                <option value="Normal">Normal</option>
+                <option value="Estándar">Estándar</option>
+                <option value="Emergencia">Emergencia</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterTipo">Tipo</label>
+              <select id="dashFilterTipo" class="hist-filter-select">
+                <option value="todos">Todos los tipos</option>
+                <option value="tecnica">Técnica</option>
+                <option value="usuario">Usuario</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterSituacion">Situación</label>
+              <select id="dashFilterSituacion" class="hist-filter-select">
+                <option value="todos">Todos los estados</option>
+                <option value="proceso">En proceso / Sin finalizar</option>
+                <option value="finalizado">Finalizados (Implementada)</option>
+                <option value="rechazado">Rechazados</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterPrioridad">Prioridad</label>
+              <select id="dashFilterPrioridad" class="hist-filter-select">
+                <option value="todos">Todas las prioridades</option>
+                <option value="Crítica">Crítica</option>
+                <option value="Alta">Alta</option>
+                <option value="Media">Media</option>
+                <option value="Baja">Baja</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterRiesgo">Riesgo</label>
+              <select id="dashFilterRiesgo" class="hist-filter-select">
+                <option value="todos">Todos los riesgos</option>
+                <option value="Alto">Alto</option>
+                <option value="Medio">Medio</option>
+                <option value="Bajo">Bajo</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashFilterAmbiente">Ambiente</label>
+              <select id="dashFilterAmbiente" class="hist-filter-select">
+                <option value="todos">Todos los ambientes</option>
+              </select>
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashDateFrom">Desde</label>
+              <input type="date" id="dashDateFrom" class="dash-date-input" />
+            </div>
+            <div class="dash-filter-field">
+              <label for="dashDateTo">Hasta</label>
+              <input type="date" id="dashDateTo" class="dash-date-input" />
+            </div>
+            <button type="button" class="btn sec sm" id="btnDashReset">
+              Limpiar filtros
+            </button>
+          </div>
+
+          <!-- Tarjetas KPI -->
+          <div class="dash-kpis" id="dashKpis" aria-label="Indicadores clave de cambios"></div>
+
+          <!-- Gráficos (Pastel y Barras) -->
+          <div class="dash-charts-grid" id="dashCharts">
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Distribución por clase de cambio</h3>
+                <span class="dash-chart-tag">Gráfico circular</span>
+              </div>
+              <div id="dashPieClase" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Situación de cierre de cambios</h3>
+                <span class="dash-chart-tag">Gráfico circular</span>
+              </div>
+              <div id="dashPieEstado" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Cambios por estado del flujo</h3>
+                <span class="dash-chart-tag">Gráfico de barras</span>
+              </div>
+              <div id="dashBarEstados" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Prioridad, riesgo y versionamiento</h3>
+                <span class="dash-chart-tag">Gráfico de barras</span>
+              </div>
+              <div id="dashBarPrioridad" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Carga por desarrollador</h3>
+                <span class="dash-chart-tag">Gráfico de barras</span>
+              </div>
+              <div id="dashBarDevs" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Gestión por miembro del Comité CCB</h3>
+                <span class="dash-chart-tag">Gráfico de barras</span>
+              </div>
+              <div id="dashBarComite" class="dash-chart-body"></div>
+            </div>
+          </div>
+
+          <!-- Tabla resumen gerencial -->
+          <div class="dash-table-section" id="dashTableWrap">
+            <div class="dash-chart-head" style="margin-bottom:8px;">
+              <h3>Detalle de cambios filtrados</h3>
+              <span class="dash-chart-tag" id="dashTableSub">Clic en «Ver» para auditar el ticket</span>
+            </div>
+            <div class="scroll">
+              <table id="dashTable">
+                <thead>
+                  <tr>
+                    <th scope="col">N.º</th>
+                    <th scope="col">Clase</th>
+                    <th scope="col">Tipo</th>
+                    <th scope="col">Título</th>
+                    <th scope="col">Solicitante</th>
+                    <th scope="col">Prioridad</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Versión</th>
+                    <th scope="col" style="text-align:center;">Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="dashRows"></tbody>
+              </table>
+            </div>
+            <p class="lead" id="dashEmpty" hidden style="margin-top:12px;">
+              No hay cambios que coincidan con los filtros seleccionados.
+            </p>
           </div>
         </div>
       </section>
@@ -870,6 +1066,7 @@
     <script src="js/auth.js"></script>
     <script src="js/dev-form.js"></script>
     <script src="js/user-form.js"></script>
+    <script src="js/dashboard.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
