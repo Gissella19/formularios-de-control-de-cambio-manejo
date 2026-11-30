@@ -120,8 +120,12 @@
       '<div class="side-card" id="gitCard">' +
         '<h3 class="side-h">Trabajo en Git</h3>' +
         '<div class="f"><label class="l req" for="gitRepo">Repositorio</label>' +
-          '<input id="gitRepo" class="mono" autocapitalize="off" spellcheck="false" placeholder="equipo-dev-boleteria-manejo/Boleteria-Front-Manejo-IIParcial" value="' +
-          App.esc((g && g.repositorio) || prop.repo || App.DEFAULT_REPO || '') + '" /></div>' +
+          '<div class="track-row">' +
+            '<input id="gitRepo" class="mono" autocapitalize="off" spellcheck="false" placeholder="https://github.com/org/repo.git" value="' +
+              App.esc((g && g.repositorio) || prop.repo || App.DEFAULT_REPO || '') + '" />' +
+            '<button type="button" class="btn sm sec" data-git="check-repo">Comprobar</button>' +
+          '</div>' +
+        '</div>' +
         '<div class="f"><label class="l req" for="gitBranch">Rama de trabajo</label>' +
           '<input id="gitBranch" class="mono" list="gitBranchList" autocapitalize="off" spellcheck="false" placeholder="feature/' + App.esc(rec.id) + '-…" value="' +
           App.esc((g && g.rama) || '') + '" /><datalist id="gitBranchList"></datalist></div>' +
@@ -146,8 +150,6 @@
           '</div>' +
         '</details>' +
         (starts(rec, mode) ? '<p class="side-note">Al guardar la rama, la solicitud pasa a «En implementación».</p>' : '') +
-        (mode === 'comite' ? '<p class="side-note">Puede dejar la rama definida; el desarrollador la confirmará para iniciar la implementación.</p>' : '') +
-        '<p class="side-note">Consulta la API pública de GitHub (solo lectura). Los repositorios privados no se pueden consultar.</p>' +
       '</div>'
     );
   }
@@ -263,6 +265,30 @@
       showMsg('', '');
       showErr(failed());
       return false;
+    }
+  }
+
+  async function checkRepo() {
+    const { repo } = readInputs();
+    const err = repoError(repo);
+    showErr(err); showMsg('', '');
+    if (err) return;
+    showMsg('info', 'Buscando repositorio en GitHub…');
+    try {
+      const res = await gh('/repos/' + repo);
+      if (res.status === 404) {
+        showMsg('', '');
+        showErr('No se encontró el repositorio «' + repo + '» (o es privado y requiere token).');
+        return;
+      }
+      if (!res.ok) { showMsg('', ''); showErr(networkProblem(res)); return; }
+      const info = await res.json();
+      const vis = info.private ? 'privado' : 'público';
+      const def = info.default_branch || 'main';
+      showMsg('ok', '✓ Repositorio encontrado: <a class="git-link" target="_blank" rel="noopener noreferrer" href="' +
+        App.esc(info.html_url || ('https://github.com/' + repo)) + '"><b>' + App.esc(info.full_name || repo) + '</b></a> (' + vis + ', rama base <code>' + App.esc(def) + '</code>).');
+    } catch (e) {
+      showMsg('', ''); showErr(failed());
     }
   }
 
@@ -394,6 +420,7 @@
         save();
       }
       else if (act === 'suggest') { $('gitBranch').value = suggest(rec); showErr(''); $('gitBranch').focus(); }
+      else if (act === 'check-repo') checkRepo();
       else if (act === 'load') loadBranches();
       else if (act === 'verify') verifyBranch(rec);
       else if (act === 'create') createRemoteBranch(rec, false);
