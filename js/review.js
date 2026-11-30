@@ -141,8 +141,11 @@
   /* ===================================================================
      TRANSICIONES DE ESTADO
      =================================================================== */
-  function transition(id, to) {
-    const rec = App.store.get(id);
+  async function transition(id, to) {
+    if (to === 'Aprobada' && App.store.sync) {
+      await App.store.sync();
+    }
+    let rec = App.store.get(id);
     if (!rec) return;
     const from = W().normalize(rec.estado);
     const t = W().transitionsFrom(from).find((x) => x.to === to);
@@ -150,6 +153,25 @@
       App.toastWarning('No se puede pasar de «' + from + '» a «' + to + '» directamente.');
       return;
     }
+
+    // Si un miembro del comité pulsa "Aprobar" directamente sin haber pulsado "Votar Aprobar",
+    // registramos su voto aprobatorio automáticamente para evitar confusión.
+    if (to === 'Aprobada' && isCommittee(App.user) && !W().quorumInfo(rec).reached) {
+      const yaVoto = (rec.votos || []).some((v) => v.usuario === App.user.usuario && v.voto === 'aprobar');
+      if (!yaVoto) {
+        rec = App.store.update(id, (r) => {
+          const votos = Array.isArray(r.votos) ? r.votos.slice() : [];
+          const idx = votos.findIndex((v) => v.usuario === App.user.usuario);
+          const entry = { usuario: App.user.usuario, nombre: App.user.name, voto: 'aprobar', fecha: new Date().toISOString() };
+          if (idx >= 0) votos[idx] = entry;
+          else votos.push(entry);
+          r.votos = votos;
+          W().log(r, W().activity('voto', App.user, { voto: 'aprobar' }));
+        }) || rec;
+        if (App.view === 'detail') renderDetail(rec, App.user);
+      }
+    }
+
     const faltante = W().guard(rec, to);
     if (faltante) {
       App.toastWarning(faltante);
