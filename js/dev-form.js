@@ -216,12 +216,13 @@
     if (q('codigoDisplay')) q('codigoDisplay').textContent = nextCode;
     q('solicitante').value = user.name;
     q('correo').value = user.email;
+    if (q('repositorio') && !q('repositorio').value) q('repositorio').value = App.DEFAULT_REPO || '';
   }
 
   function fillExample() {
     q('leadReviewer').value = 'Ing. Patricia Torres (Tech Lead / QA)';
     q('departamento').value = 'Dirección de TI / Desarrollo';
-    q('repositorio').value = 'fisei-uta/gestion-academica';
+    q('repositorio').value = App.DEFAULT_REPO || 'equipo-dev-boleteria-manejo/Boleteria-Front-Manejo-IIParcial';
     q('ramaOrigen').value = 'feature/CR-2026-login-oauth2';
     q('ramaDestino').value = 'main (Producción)';
     q('sistema').value = 'Módulo de Autenticación y Matrículas Web';

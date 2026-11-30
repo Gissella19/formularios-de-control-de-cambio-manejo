@@ -98,8 +98,8 @@
       '<div class="side-card" id="gitCard">' +
         '<h3 class="side-h">Trabajo en Git</h3>' +
         '<div class="f"><label class="l req" for="gitRepo">Repositorio</label>' +
-          '<input id="gitRepo" class="mono" autocapitalize="off" spellcheck="false" placeholder="organizacion/repositorio" value="' +
-          App.esc((g && g.repositorio) || prop.repo) + '" /></div>' +
+          '<input id="gitRepo" class="mono" autocapitalize="off" spellcheck="false" placeholder="equipo-dev-boleteria-manejo/Boleteria-Front-Manejo-IIParcial" value="' +
+          App.esc((g && g.repositorio) || prop.repo || App.DEFAULT_REPO || '') + '" /></div>' +
         '<div class="f"><label class="l req" for="gitBranch">Rama de trabajo</label>' +
           '<input id="gitBranch" class="mono" list="gitBranchList" autocapitalize="off" spellcheck="false" placeholder="feature/' + App.esc(rec.id) + '-…" value="' +
           App.esc((g && g.rama) || '') + '" /><datalist id="gitBranchList"></datalist></div>' +

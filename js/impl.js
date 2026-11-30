@@ -135,6 +135,7 @@
     const opts = W().versionOptions(rec);
     const sel = rv.version && opts.indexOf(rv.version.tipo) >= 0 ? rv.version.tipo : (opts.length === 1 ? opts[0] : '');
     const emergencia = opts.length === 1;
+    const targetBase = String(W().claseOf(rec)).toLowerCase().startsWith('eme') ? 'main' : 'develop';
     return (
       '<div class="side-card" id="reviewPrCard">' +
         '<h3 class="side-h">Revisión del Pull Request</h3>' +
@@ -146,7 +147,7 @@
         '<div class="git-msg" id="prMsg" role="status" hidden></div>' +
         '<div class="side-actions"><button type="button" class="btn sm sec" data-impl="verify-merge">Verificar PR y merge en GitHub</button></div>' +
         '<label class="check-row"><input type="checkbox" id="chkPr"' + (rv.prRevisado ? ' checked' : '') + '> Pull Request revisado</label>' +
-        '<label class="check-row"><input type="checkbox" id="chkMerge"' + (rv.mergeDevelop ? ' checked' : '') + '> Merge hacia <code>develop</code> verificado</label>' +
+        '<label class="check-row"><input type="checkbox" id="chkMerge"' + (rv.mergeDevelop ? ' checked' : '') + '> Merge hacia <code>' + targetBase + '</code> verificado</label>' +
         '<h3 class="side-h" style="margin-top:12px">Versionamiento semántico</h3>' +
         '<p class="side-note" style="margin-top:0">' +
           (emergencia ? 'Cambio de <b>emergencia</b>: solo corresponde versión <b>Patch</b>.'
@@ -215,15 +216,16 @@
     const warns = prAdvice(p, rec);
     let kind = 'ok';
     let extra = '';
-    if (p.base && p.base !== 'develop') { warns.push('apunta a <code>' + App.esc(p.base) + '</code> y no a <code>develop</code>'); }
+    const expectedBase = String(W().claseOf(rec)).toLowerCase().startsWith('eme') ? 'main' : 'develop';
+    if (p.base && p.base !== expectedBase) { warns.push('apunta a <code>' + App.esc(p.base) + '</code> y no a <code>' + expectedBase + '</code>'); }
     if (forMerge) {
-      if (p.merged && p.base === 'develop') {
+      if (p.merged && p.base === expectedBase) {
         const c = $('chkMerge');
         if (c) c.checked = true;
-        extra = ' El merge a <code>develop</code> quedó marcado como verificado; recuerde guardar la revisión.';
+        extra = ' El merge a <code>' + expectedBase + '</code> quedó marcado como verificado; recuerde guardar la revisión.';
       } else {
         kind = 'warn';
-        warns.push(p.merged ? 'fue integrado en otra rama, no en <code>develop</code>' : 'todavía no está integrado (merge pendiente)');
+        warns.push(p.merged ? 'fue integrado en otra rama, no en <code>' + expectedBase + '</code>' : 'todavía no está integrado (merge pendiente)');
       }
     }
     if (warns.length && kind === 'ok') kind = 'warn';

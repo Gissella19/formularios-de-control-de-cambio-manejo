@@ -10,6 +10,7 @@
 
   /* ---------- Catálogos compartidos ---------- */
   App.ROLE_LABEL = { admin: 'Administrador', desarrollador: 'Desarrollador', usuario: 'Usuario', comite: 'Comité CCB' };
+  App.DEFAULT_REPO = 'equipo-dev-boleteria-manejo/Boleteria-Front-Manejo-IIParcial';
 
   /* Lista de departamentos de los formularios (editar aquí para cambiarla en todo el sistema). */
   App.DEPARTAMENTOS = [
