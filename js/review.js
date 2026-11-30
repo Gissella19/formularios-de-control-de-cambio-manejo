@@ -419,6 +419,7 @@
           '<button type="button" class="btn sm ' + (myVote && myVote.voto === 'rechazar' ? 'tr-danger' : 'sec') + '" data-vote="rechazar">' +
             (myVote && myVote.voto === 'rechazar' ? '✕ Votaste Rechazar' : 'Votar Rechazar') +
           '</button>' +
+          '<button type="button" class="btn sm sec" data-refresh-votes="1" title="Traer votos recientes de Supabase">↻</button>' +
         '</div>'
       : '';
 
@@ -660,7 +661,10 @@
     $('detailActivity').innerHTML = activityHTML(rec, user);
   }
 
-  function castVote(voto) {
+  async function castVote(voto) {
+    if (App.store.sync) {
+      await App.store.sync();
+    }
     const rec = App.store.get(curId);
     if (!rec || !isCommittee(App.user)) return;
     const est = W().normalize(rec.estado);
@@ -778,6 +782,16 @@
       if (t) { transition(curId, t.getAttribute('data-trans')); return; }
       const vt = e.target.closest('[data-vote]');
       if (vt) { castVote(vt.getAttribute('data-vote')); return; }
+      if (e.target.closest('[data-refresh-votes]')) {
+        if (App.store.sync) {
+          App.store.sync().then((ok) => {
+            const fresh = App.store.get(curId);
+            if (fresh) renderDetail(fresh, App.user);
+            if (ok) App.toast('Votos actualizados desde Supabase.', 'info');
+          });
+        }
+        return;
+      }
       const ar = e.target.closest('[data-assign-rev]');
       if (ar) {
         const k = ar.getAttribute('data-assign-rev');

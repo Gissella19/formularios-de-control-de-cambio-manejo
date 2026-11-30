@@ -40,6 +40,11 @@
     if (App.user && App.user.publico) { App.exitPublic(); return; }
     App.History.render(App.user);
     App.show('hist');
+    if (App.store.sync) {
+      App.store.sync().then((ok) => {
+        if (ok && App.user && App.view === 'hist') App.History.render(App.user);
+      });
+    }
   };
 
   App.openDashboard = function () {
@@ -221,13 +226,25 @@
     if (user.role === 'admin') {
       App.form = null;
       App.openAdmin();
-      return;
+    } else {
+      // El comité no crea solicitudes: solo las gestiona.
+      App.form = user.role === 'desarrollador' ? App.DevForm : user.role === 'usuario' ? App.UserForm : null;
+      const mountPoint = $('form-mount-point') || $('view-form');
+      if (App.form) App.form.mount(mountPoint, user);
+      App.openHistory();
     }
-    // El comité no crea solicitudes: solo las gestiona.
-    App.form = user.role === 'desarrollador' ? App.DevForm : user.role === 'usuario' ? App.UserForm : null;
-    const mountPoint = $('form-mount-point') || $('view-form');
-    if (App.form) App.form.mount(mountPoint, user);
-    App.openHistory();
+    if (App.store.sync) {
+      App.store.sync().then((ok) => {
+        if (!ok || !App.user) return;
+        if (App.view === 'hist') App.History.render(App.user);
+        else if (App.view === 'dash' && App.Dashboard) App.Dashboard.render(App.user);
+        else if (App.view === 'admin' && App.Admin) App.Admin.render();
+        else if (App.view === 'detail' && App.Review && App.Review.current()) {
+          const fresh = App.store.get(App.Review.current());
+          if (fresh) App.History.detail(fresh, true);
+        }
+      });
+    }
   };
 
   App.logout = function () {

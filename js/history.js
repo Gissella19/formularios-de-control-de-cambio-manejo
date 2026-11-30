@@ -395,7 +395,7 @@
   }
 
   /* ---------- Detalle de solicitud ---------- */
-  function detail(rec) {
+  function detail(rec, skipSync) {
     current = rec;
     $('detailTitle').textContent = rec.id + ' · ' + rec.titulo;
     $('detailMeta').textContent =
@@ -408,6 +408,13 @@
     $('detailBody').innerHTML = App.sectionsHTML(rec.secciones || [], false);
     App.Review.renderDetail(rec, activeUser);
     App.show('detail');
+    if (!skipSync && App.store.sync) {
+      App.store.sync().then((ok) => {
+        if (!ok || App.view !== 'detail') return;
+        const fresh = App.store.get(rec.id);
+        if (fresh) detail(fresh, true);
+      });
+    }
   }
 
   /* ---------- Inicialización ---------- */
