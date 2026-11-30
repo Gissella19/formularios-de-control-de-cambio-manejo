@@ -63,11 +63,11 @@
           <div class="msg" id="lg-error" role="alert" hidden></div>
           <button class="btn block" type="submit">Ingresar</button>
           <p class="demo">
-            Cuentas de prueba: <b>dev</b> / dev123 (desarrollador) ·
-            <b>dev2</b> / dev123 · <b>usuario</b> / user123 ·
-            <b>comite</b> / comite123 (presidente del comité) ·
+            Cuentas de prueba: <b>admin</b> / admin123 (administrador) ·
+            <b>dev</b> / dev123 · <b>dev2</b> / dev123 · <b>usuario</b> / user123 ·
+            <b>comite</b> / comite123 (presidente) ·
             <b>gisselle</b> / gisselle123 · <b>diego</b> / diego123 ·
-            <b>fernando</b> / fernando123 (miembros)
+            <b>fernando</b> / fernando123
           </p>
         </form>
       </div>
@@ -457,6 +457,98 @@
             <h3 class="act-h">Historial de avance</h3>
             <ol class="timeline" id="trackTimeline"></ol>
           </section>
+        </div>
+      </section>
+
+      <!-- Vista 6: Panel del Administrador (cuentas y usuarios de GitHub) -->
+      <section id="view-admin" hidden>
+        <div class="panel">
+          <div class="hist-header">
+            <div class="hist-brand">
+              <span class="hist-title">Administración de Cuentas</span>
+              <span id="adminRoleBadge" class="rolebadge"></span>
+              <span id="adminCloudBadge" class="admin-cloud-badge"></span>
+            </div>
+            <div class="hist-actions">
+              <button type="button" class="linkbtn" id="btnLogoutAdmin">
+                Cerrar sesión
+              </button>
+            </div>
+          </div>
+
+          <div class="head">
+            <div>
+              <h2>Gestión de usuarios y cuentas de GitHub</h2>
+              <p class="lead">
+                Cree cuentas para el equipo, asigne su rol y asocie su usuario de GitHub para trazabilidad en ramas y Pull Requests.
+              </p>
+            </div>
+            <div class="hist-count-badge" id="adminCount"></div>
+          </div>
+
+          <form id="adminCreateForm" class="admin-create-card" novalidate autocomplete="off">
+            <h3 class="side-h" style="margin-top:0;">Nueva cuenta</h3>
+            <div class="admin-form-grid">
+              <div class="f">
+                <label class="l req" for="admUser">Usuario</label>
+                <input id="admUser" class="mono" autocapitalize="off" spellcheck="false" placeholder="Ej: jperez" />
+              </div>
+              <div class="f">
+                <label class="l req" for="admPass">Contraseña</label>
+                <input id="admPass" type="password" placeholder="Mínimo 4 caracteres" />
+              </div>
+              <div class="f">
+                <label class="l req" for="admName">Nombre completo</label>
+                <input id="admName" placeholder="Ej: Juan Pérez" />
+              </div>
+              <div class="f">
+                <label class="l req" for="admEmail">Correo electrónico</label>
+                <input id="admEmail" type="email" placeholder="jperez@empresa.com" />
+              </div>
+              <div class="f">
+                <label class="l req" for="admRole">Rol</label>
+                <select id="admRole">
+                  <option value="desarrollador">Desarrollador</option>
+                  <option value="comite">Comité CCB</option>
+                  <option value="usuario">Usuario</option>
+                  <option value="admin">Administrador</option>
+                </select>
+              </div>
+              <div class="f">
+                <label class="l" for="admCargo">Cargo / Área</label>
+                <input id="admCargo" placeholder="Ej: Tech Lead / Miembro del comité" />
+              </div>
+              <div class="f">
+                <label class="l" for="admGithub">Usuario de GitHub</label>
+                <input id="admGithub" class="mono" autocapitalize="off" spellcheck="false" placeholder="Ej: Gissella19" />
+              </div>
+              <div class="f" id="admSuperWrap" hidden style="display:flex;align-items:flex-end;padding-bottom:6px;">
+                <label class="check-row" style="margin:0;">
+                  <input type="checkbox" id="admSuper" /> Presidente del Comité (Superadmin)
+                </label>
+              </div>
+            </div>
+            <div class="msg" id="admErr" role="alert" hidden></div>
+            <div style="margin-top:10px;">
+              <button type="submit" class="btn sm">+ Crear cuenta</button>
+            </div>
+          </form>
+
+          <div class="scroll" style="margin-top:16px;">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Usuario</th>
+                  <th scope="col">Nombre y correo</th>
+                  <th scope="col">Rol / Cargo</th>
+                  <th scope="col">Usuario de GitHub</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" style="text-align:center;">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="adminRows"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -1125,7 +1217,9 @@
       </div>
     </template>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/utils.js"></script>
+    <script src="js/supabase-config.js"></script>
     <script src="js/store.js"></script>
     <script src="js/workflow.js"></script>
     <script src="js/validator.js"></script>
@@ -1137,6 +1231,7 @@
     <script src="js/dev-form.js"></script>
     <script src="js/user-form.js"></script>
     <script src="js/dashboard.js"></script>
+    <script src="js/admin.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>

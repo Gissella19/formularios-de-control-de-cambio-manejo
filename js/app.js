@@ -13,10 +13,10 @@
 
   App.user = null;
   App.form = null;       // módulo de formulario activo (DevForm | UserForm)
-  App.view = 'login';    // 'login' | 'form' | 'hist' | 'detail' | 'dash' | 'track'
+  App.view = 'login';    // 'login' | 'form' | 'hist' | 'detail' | 'dash' | 'track' | 'admin'
 
   const ROLE_LABEL = App.ROLE_LABEL;
-  const VIEWS = ['form', 'hist', 'detail', 'dash', 'track'];
+  const VIEWS = ['form', 'hist', 'detail', 'dash', 'track', 'admin'];
 
   /* ---------- Cambio de vista ---------- */
   App.show = function (name) {
@@ -29,6 +29,7 @@
     appView.classList.toggle('layout-detail', name === 'detail');
     appView.classList.toggle('layout-dash', name === 'dash');
     appView.classList.toggle('layout-track', name === 'track');
+    appView.classList.toggle('layout-admin', name === 'admin');
     appView.classList.toggle('layout-comite', !!App.user && App.user.role === 'comite');
     if ($('app-sidebar')) $('app-sidebar').hidden = !isForm;
     App.renderNav();
@@ -44,6 +45,11 @@
   App.openDashboard = function () {
     if (App.Dashboard) App.Dashboard.render(App.user);
     App.show('dash');
+  };
+
+  App.openAdmin = function () {
+    if (App.Admin) App.Admin.render();
+    App.show('admin');
   };
 
   /* ---------- Portal público para clientes (sin cuenta) ---------- */
@@ -209,8 +215,14 @@
     if ($('formRoleBadge')) $('formRoleBadge').textContent = roleTxt;
     if ($('histRoleBadge')) $('histRoleBadge').textContent = roleTxt;
     if ($('dashRoleBadge')) $('dashRoleBadge').textContent = roleTxt;
+    if ($('adminRoleBadge')) $('adminRoleBadge').textContent = roleTxt;
     if ($('btnLogoutForm')) $('btnLogoutForm').hidden = false;
     if ($('btnFormBack')) $('btnFormBack').innerHTML = '<span class="back-arrow" aria-hidden="true">←</span> Volver al historial';
+    if (user.role === 'admin') {
+      App.form = null;
+      App.openAdmin();
+      return;
+    }
     // El comité no crea solicitudes: solo las gestiona.
     App.form = user.role === 'desarrollador' ? App.DevForm : user.role === 'usuario' ? App.UserForm : null;
     const mountPoint = $('form-mount-point') || $('view-form');
@@ -239,9 +251,11 @@
     App.GitBranch.init();
     App.Impl.init();
     if (App.Dashboard) App.Dashboard.init();
+    if (App.Admin) App.Admin.init();
     if ($('btnLogout')) $('btnLogout').addEventListener('click', App.logout);
     if ($('btnLogoutHist')) $('btnLogoutHist').addEventListener('click', App.logout);
     if ($('btnLogoutDash')) $('btnLogoutDash').addEventListener('click', App.logout);
+    if ($('btnLogoutAdmin')) $('btnLogoutAdmin').addEventListener('click', App.logout);
     if ($('btnLogoutForm')) $('btnLogoutForm').addEventListener('click', App.logout);
     if ($('btnSideBack')) $('btnSideBack').addEventListener('click', App.openHistory);
     if ($('btnFormBack')) $('btnFormBack').addEventListener('click', () => (App.user && App.user.publico ? App.exitPublic() : App.openHistory()));
@@ -258,6 +272,14 @@
     }
     const user = App.store.session();
     if (user) App.start(user);
+    if (App.store.sync) {
+      App.store.sync().then((ok) => {
+        if (!ok || !App.user) return;
+        if (App.view === 'hist') App.History.render(App.user);
+        else if (App.view === 'dash' && App.Dashboard) App.Dashboard.render(App.user);
+        else if (App.view === 'admin' && App.Admin) App.Admin.render();
+      });
+    }
   }
   init();
 })();

@@ -9,7 +9,7 @@
   App.byId = (id) => document.getElementById(id);
 
   /* ---------- Catálogos compartidos ---------- */
-  App.ROLE_LABEL = { desarrollador: 'Desarrollador', usuario: 'Usuario', comite: 'Comité CCB' };
+  App.ROLE_LABEL = { admin: 'Administrador', desarrollador: 'Desarrollador', usuario: 'Usuario', comite: 'Comité CCB' };
 
   /* Lista de departamentos de los formularios (editar aquí para cambiarla en todo el sistema). */
   App.DEPARTAMENTOS = [
