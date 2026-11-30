@@ -286,7 +286,9 @@
           (App.Workflow.claseOf(r) ? '<div class="hist-clase">' + App.claseBadge(App.Workflow.claseOf(r)) + '</div>' : '') +
           (r.git && r.git.rama ? '<div class="hist-branch mono" title="Rama de trabajo">⎇ ' + App.esc(r.git.rama) + '</div>' : '') +
           '</td>' +
-          '<td><div class="hist-sol-name">' + App.esc(sol) + '</div>' +
+          '<td><div class="hist-sol-name">' + App.esc(sol) +
+          (r.autor && r.autor.usuario === 'publico' ? ' <span class="public-origin-badge">Portal público</span>' : '') +
+          '</div>' +
           (sub ? '<div class="hist-sol-sub">' + App.esc(sub) + '</div>' : '') +
           '</td>' +
           '<td>' + App.tag(r.prioridad) + '</td>' +

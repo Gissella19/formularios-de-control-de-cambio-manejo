@@ -564,7 +564,9 @@
           dlRow('Tipo de cambio', W().claseOf(rec) ? App.claseBadge(W().claseOf(rec)) : '<span class="preview-empty">No especificado</span>') +
           dlRow('Prioridad', rec.prioridad ? App.tag(rec.prioridad) : '—') +
           dlRow('Fecha deseada', App.esc(App.fmtDate(rec.fechaDeseada) || '—')) +
-          dlRow('Solicitante', '<b>' + App.esc(sol) + '</b>' + (sub ? '<br><small>' + App.esc(sub) + '</small>' : '')) +
+          dlRow('Solicitante', '<b>' + App.esc(sol) + '</b>' +
+            (rec.autor && rec.autor.usuario === 'publico' ? ' <span class="public-origin-badge">Portal público</span>' : '') +
+            (sub ? '<br><small>' + App.esc(sub) + '</small>' : '')) +
           dlRow('Creada', App.esc(App.fmtDateTime(rec.creada))) +
           dlRow('Actualizada', App.esc(App.fmtDateTime(rec.actualizada || rec.creada))) +
         '</dl>' +
