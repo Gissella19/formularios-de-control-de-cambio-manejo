@@ -24,12 +24,13 @@
   const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
   /* ---------- Reglas ---------- */
-  /* Quién puede editar la rama: el desarrollador asignado mientras trabaja; el comité solo para preasignarla. */
+  /* Quién puede editar la rama: el comité mientras el cambio no esté cerrado; el desarrollador asignado mientras trabaja. */
   function editMode(rec, user) {
-    if (!user || !rec.implementador) return '';
+    if (!user) return '';
     const est = App.Workflow.normalize(rec.estado);
-    if (user.role === 'desarrollador' && rec.implementador.usuario === user.usuario && App.Workflow.isWorking(est)) return 'dev';
-    if (user.role === 'comite' && est === 'Aprobada') return 'comite';
+    if (App.Workflow.isClosed(est) || est === 'Rechazada') return '';
+    if (user.role === 'comite') return 'comite';
+    if (user.role === 'desarrollador' && rec.implementador && rec.implementador.usuario === user.usuario && App.Workflow.isWorking(est)) return 'dev';
     return '';
   }
   const canEdit = (rec, user) => !!editMode(rec, user);
@@ -75,9 +76,9 @@
   /* ---------- Tarjeta del panel lateral ---------- */
   function cardHTML(rec, user) {
     const g = rec.git;
-    if (!rec.implementador && !g) return '';
     const mode = editMode(rec, user);
     const editable = !!mode;
+    if (!rec.implementador && !g && !editable) return '';
     const prop = rec.datos ? { repo: rec.datos.repositorio || '', rama: rec.datos.ramaOrigen || '' } : { repo: '', rama: '' };
 
     if (!editable) {
@@ -103,6 +104,10 @@
         '<div class="f"><label class="l req" for="gitBranch">Rama de trabajo</label>' +
           '<input id="gitBranch" class="mono" list="gitBranchList" autocapitalize="off" spellcheck="false" placeholder="feature/' + App.esc(rec.id) + '-…" value="' +
           App.esc((g && g.rama) || '') + '" /><datalist id="gitBranchList"></datalist></div>' +
+        (g && g.repositorio && g.rama
+          ? '<p class="side-note" style="margin-top:-4px"><a class="git-link mono" target="_blank" rel="noopener noreferrer" href="' +
+              App.esc(branchUrl(g.repositorio, g.rama)) + '">Abrir rama en GitHub ↗</a></p>'
+          : '') +
         (prop.rama ? '<p class="side-note" style="margin-top:-4px">El solicitante propuso la rama <code>' + App.esc(prop.rama) + '</code>.</p>' : '') +
         '<div class="msg" id="gitErr" role="alert" hidden></div>' +
         '<div class="git-msg" id="gitMsg" role="status" hidden></div>' +
