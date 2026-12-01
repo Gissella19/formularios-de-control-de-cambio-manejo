@@ -16,7 +16,7 @@
     { title: 'Riesgo y pruebas', role: 'DEV / QA' },
   ];
   const STEP_FIELDS = [
-    ['fechaSolicitud', 'fechaRequerida', 'solicitante', 'leadReviewer', 'departamento', 'correo', 'repositorio', 'ramaOrigen', 'ramaDestino'],
+    ['fechaSolicitud', 'fechaRequerida', 'solicitante', 'departamento', 'correo', 'repositorio', 'ramaOrigen', 'ramaDestino'],
     ['sistema', 'claseCambio', 'tipoCambio', 'prioridad', 'origen', 'descripcion', 'justificacion', 'rollout', 'rollback'],
     ['riesgo', 'ambiente', 'pruebas'],
   ];
@@ -51,7 +51,6 @@
         },
       },
       solicitante: { min: 4 },
-      leadReviewer: { min: 4 },
       departamento: {},
       correo: { re: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, msg: 'Ingrese un correo válido.' },
       repositorio: {
@@ -324,7 +323,6 @@
         ['Fecha requerida de pase', App.fmtDate(g('fechaRequerida'))],
         ['Desarrollador responsable', g('solicitante')],
         ['Correo institucional', g('correo')],
-        ['Lead Reviewer / Auditor SCM', g('leadReviewer')],
         ['Departamento / Área', g('departamento')],
         ['Repositorio y servicio', g('repositorio'), 'mono'],
         ['Rama origen', g('ramaOrigen'), 'mono'],
