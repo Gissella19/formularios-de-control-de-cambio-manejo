@@ -84,12 +84,15 @@
     $('login-view').hidden = false;
   };
 
-  App.openTrack = function (rawCode) {
+  App.openTrack = async function (rawCode) {
     const code = String(rawCode || '').trim().toUpperCase();
     const errEl = $('track-error');
     if (!code) {
       if (errEl) { errEl.textContent = 'Ingrese el código de su solicitud (ej. RFC-2026-0001).'; errEl.hidden = false; }
       return false;
+    }
+    if (App.store.sync) {
+      await App.store.sync();
     }
     const rec = App.store.all().find((r) => String(r.id || '').toUpperCase() === code) || null;
     if (!rec) {
@@ -287,15 +290,14 @@
     if ($('trackCodeInput')) {
       $('trackCodeInput').addEventListener('input', () => { if ($('track-error')) $('track-error').hidden = true; });
     }
-    const user = App.store.session();
-    if (user) App.start(user);
     if (App.store.sync) {
-      App.store.sync().then((ok) => {
-        if (!ok || !App.user) return;
-        if (App.view === 'hist') App.History.render(App.user);
-        else if (App.view === 'dash' && App.Dashboard) App.Dashboard.render(App.user);
-        else if (App.view === 'admin' && App.Admin) App.Admin.render();
+      App.store.sync().then(() => {
+        const user = App.store.session();
+        if (user) App.start(user);
       });
+    } else {
+      const user = App.store.session();
+      if (user) App.start(user);
     }
   }
   init();

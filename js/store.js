@@ -1,29 +1,23 @@
 /* =====================================================================
-   store.js — Cuentas, sesión y solicitudes con sincronización en Supabase
-   y respaldo inmediato en memoria / localStorage.
+   store.js — Persistencia exclusiva en Supabase (PostgreSQL).
+   Ninguna cuenta ni solicitud de prueba vive en el código ni en
+   localStorage; solo se guarda el identificador de sesión activa en
+   sessionStorage y se hidrata la caché en memoria desde Supabase.
    ===================================================================== */
 (function () {
   'use strict';
   const App = (window.App = window.App || {});
 
-  const KEY_REQ = 'rfc-solicitudes';
-  const KEY_USR = 'rfc-usuarios';
   const KEY_SES = 'rfc-sesion';
-
-  const DEFAULT_USERS = [
-    { user: 'admin', pass: 'admin123', role: 'admin', name: 'Administrador SCM', email: 'admin@empresa.com', cargo: 'Administrador de cuentas', superadmin: true, githubUser: '', activo: true },
-    { user: 'dev', pass: 'dev123', role: 'desarrollador', name: 'Desarrollador Demo', email: 'dev@empresa.com', cargo: 'Desarrollador Backend', superadmin: false, githubUser: 'Gissella19', activo: true },
-    { user: 'dev2', pass: 'dev123', role: 'desarrollador', name: 'Desarrollador Dos', email: 'dev2@empresa.com', cargo: 'Desarrollador Frontend', superadmin: false, githubUser: '', activo: true },
-    { user: 'usuario', pass: 'user123', role: 'usuario', name: 'Usuario Demo', email: 'usuario@empresa.com', cargo: 'Cliente interno', superadmin: false, githubUser: '', activo: true },
-    { user: 'comite', pass: 'comite123', role: 'comite', name: 'Comité CCB', email: 'comite@empresa.com', cargo: 'Presidente del comité', superadmin: true, githubUser: '', activo: true },
-    { user: 'gisselle', pass: 'gisselle123', role: 'comite', name: 'Gisselle', email: 'gisselle@empresa.com', cargo: 'Miembro del comité', superadmin: false, githubUser: 'Gissella19', activo: true },
-    { user: 'diego', pass: 'diego123', role: 'comite', name: 'Diego', email: 'diego@empresa.com', cargo: 'Miembro del comité', superadmin: false, githubUser: '', activo: true },
-    { user: 'fernando', pass: 'fernando123', role: 'comite', name: 'Fernando', email: 'fernando@empresa.com', cargo: 'Miembro del comité', superadmin: false, githubUser: '', activo: true },
-  ];
-
-  const mem = { req: [], users: DEFAULT_USERS.slice(), ses: null };
+  const mem = { req: [], users: [], ses: null };
   let sbClient = null;
   let sbReady = false;
+
+  // Limpiar cualquier rastro antiguo de localStorage para garantizar fuente única en BD
+  try {
+    window.localStorage.removeItem('rfc-solicitudes');
+    window.localStorage.removeItem('rfc-usuarios');
+  } catch (e) {}
 
   function getClient() {
     if (sbClient) return sbClient;
@@ -39,45 +33,8 @@
     return sbClient;
   }
 
-  function area(kind) {
-    try { return kind === 'local' ? window.localStorage : window.sessionStorage; } catch (e) { return null; }
-  }
-
-  function readReq() {
-    try {
-      const st = area('local');
-      const raw = st && st.getItem(KEY_REQ);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length >= mem.req.length) mem.req = parsed;
-      }
-    } catch (e) { /* usar memoria */ }
-    return mem.req;
-  }
-
-  function writeReq(list) {
-    mem.req = list;
-    try { const st = area('local'); if (st) st.setItem(KEY_REQ, JSON.stringify(list)); } catch (e) { /* solo memoria */ }
-  }
-
-  function readUsers() {
-    try {
-      const st = area('local');
-      const raw = st && st.getItem(KEY_USR);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length) {
-          mem.users = parsed;
-          return mem.users;
-        }
-      }
-    } catch (e) { /* usar memoria */ }
-    return mem.users;
-  }
-
-  function writeUsers(list) {
-    mem.users = list;
-    try { const st = area('local'); if (st) st.setItem(KEY_USR, JSON.stringify(list)); } catch (e) { /* solo memoria */ }
+  function sessionArea() {
+    try { return window.sessionStorage; } catch (e) { return null; }
   }
 
   function publicUser(u) {
@@ -180,7 +137,7 @@
 
   function rowToRec(row, votosRows, actRows) {
     const extra = row.datos_completos || {};
-    const rec = {
+    return {
       id: row.id,
       tipo: row.tipo,
       estado: row.estado,
@@ -216,16 +173,16 @@
         )
       ),
     };
-    return rec;
   }
 
-  /* ---------- Sincronización asíncrona con Supabase ---------- */
+  /* ---------- Persistencia directa en Supabase ---------- */
   async function pushRecordToSupabase(rec) {
     const sb = getClient();
     if (!sb) return;
     try {
       const row = recToRow(rec);
-      await sb.from('solicitudes').upsert(row, { onConflict: 'id' });
+      const { error: solErr } = await sb.from('solicitudes').upsert(row, { onConflict: 'id' });
+      if (solErr && App.toastError) App.toastError('Error al guardar en Supabase: ' + solErr.message);
 
       if (Array.isArray(rec.votos) && rec.votos.length) {
         const votoRows = rec.votos.map((v) => ({
@@ -261,7 +218,7 @@
         await sb.from('solicitud_actividad').insert(actRows);
       }
     } catch (e) {
-      /* Respaldo local intacto si falla la red */
+      if (App.toastError) App.toastError('No se pudo sincronizar con Supabase.');
     }
   }
 
@@ -276,8 +233,8 @@
         sb.from('solicitud_actividad').select('*').order('creado_en', { ascending: true }),
       ]);
 
-      if (uRes && !uRes.error && Array.isArray(uRes.data) && uRes.data.length) {
-        writeUsers(uRes.data.map(rowToUser));
+      if (uRes && !uRes.error && Array.isArray(uRes.data)) {
+        mem.users = uRes.data.map(rowToUser);
       }
 
       if (sRes && !sRes.error && Array.isArray(sRes.data)) {
@@ -292,11 +249,7 @@
           actMap[a.solicitud_id].push(a);
         });
 
-        const remoteRecs = sRes.data.map((row) => rowToRec(row, votosMap[row.id], actMap[row.id]));
-        // Si había registros locales que aún no estaban en Supabase, los conservamos y subimos
-        const localOnly = readReq().filter((lr) => !remoteRecs.some((rr) => rr.id === lr.id));
-        localOnly.forEach((lr) => pushRecordToSupabase(lr));
-        writeReq(remoteRecs.concat(localOnly));
+        mem.req = sRes.data.map((row) => rowToRec(row, votosMap[row.id], actMap[row.id]));
       }
       sbReady = true;
       return true;
@@ -312,32 +265,37 @@
     /* ---- Sesión ---- */
     login(user, pass) {
       const name = String(user || '').trim().toLowerCase();
-      const u = readUsers().find((x) => x.user === name && x.pass === pass && x.activo !== false);
+      const u = mem.users.find((x) => x.user === name && x.pass === pass && x.activo !== false);
       if (!u) return null;
       mem.ses = u.user;
-      try { const st = area('session'); if (st) st.setItem(KEY_SES, u.user); } catch (e) { /* memoria */ }
+      try { const st = sessionArea(); if (st) st.setItem(KEY_SES, u.user); } catch (e) {}
       return publicUser(u);
+    },
+    async loginAsync(user, pass) {
+      if (!sbReady || !mem.users.length) {
+        await syncFromSupabase();
+      }
+      return App.store.login(user, pass);
     },
     session() {
       let name = mem.ses;
-      try { const st = area('session'); const v = st && st.getItem(KEY_SES); if (v) name = v; } catch (e) { /* memoria */ }
-      const u = readUsers().find((x) => x.user === name && x.activo !== false);
+      try { const st = sessionArea(); const v = st && st.getItem(KEY_SES); if (v) name = v; } catch (e) {}
+      const u = mem.users.find((x) => x.user === name && x.activo !== false);
       return u ? publicUser(u) : null;
     },
     logout() {
       mem.ses = null;
-      try { const st = area('session'); if (st) st.removeItem(KEY_SES); } catch (e) { /* nada */ }
+      try { const st = sessionArea(); if (st) st.removeItem(KEY_SES); } catch (e) {}
     },
 
     /* ---- Gestión de Usuarios (Rol Administrador) ---- */
     allUsers() {
-      return readUsers().map((u) => Object.assign({}, u));
+      return mem.users.map((u) => Object.assign({}, u));
     },
     async createUser(u) {
-      const list = readUsers().slice();
       const cleanUser = String(u.user || '').trim().toLowerCase();
       if (!cleanUser) return { error: 'Ingrese el nombre de usuario.' };
-      if (list.some((x) => x.user === cleanUser)) return { error: 'Ya existe una cuenta con ese usuario.' };
+      if (mem.users.some((x) => x.user === cleanUser)) return { error: 'Ya existe una cuenta con ese usuario.' };
       const item = {
         user: cleanUser,
         pass: String(u.pass || '').trim(),
@@ -349,41 +307,36 @@
         githubUser: String(u.githubUser || '').trim().replace(/^@/, ''),
         activo: true,
       };
-      list.push(item);
-      writeUsers(list);
       const sb = getClient();
-      if (sb) {
-        const { error } = await sb.from('usuarios').insert(userToRow(item));
-        if (error) return { error: error.message || 'No se pudo guardar en Supabase.' };
-      }
+      if (!sb) return { error: 'No hay conexión con Supabase.' };
+      const { error } = await sb.from('usuarios').insert(userToRow(item));
+      if (error) return { error: error.message || 'No se pudo guardar en Supabase.' };
+      mem.users = mem.users.concat(item);
       return { user: publicUser(item) };
     },
     async updateUser(usuario, patch) {
-      const list = readUsers().slice();
-      const idx = list.findIndex((x) => x.user === usuario);
+      const idx = mem.users.findIndex((x) => x.user === usuario);
       if (idx < 0) return { error: 'Usuario no encontrado.' };
-      const updated = Object.assign({}, list[idx], patch);
+      const updated = Object.assign({}, mem.users[idx], patch);
       if (updated.githubUser != null) updated.githubUser = String(updated.githubUser).trim().replace(/^@/, '');
-      list[idx] = updated;
-      writeUsers(list);
       const sb = getClient();
-      if (sb) {
-        const { error } = await sb.from('usuarios').update(userToRow(updated)).eq('usuario', usuario);
-        if (error) return { error: error.message || 'No se pudo actualizar en Supabase.' };
-      }
+      if (!sb) return { error: 'No hay conexión con Supabase.' };
+      const { error } = await sb.from('usuarios').update(userToRow(updated)).eq('usuario', usuario);
+      if (error) return { error: error.message || 'No se pudo actualizar en Supabase.' };
+      mem.users[idx] = updated;
       return { user: publicUser(updated) };
     },
 
     /* ---- Solicitudes ---- */
-    all: () => readReq(),
+    all: () => mem.req,
     mine(user) {
-      return readReq().filter((r) => r.autor && r.autor.usuario === user.usuario);
+      return mem.req.filter((r) => r.autor && r.autor.usuario === user.usuario);
     },
     assignedTo(user) {
-      return readReq().filter((r) => r.implementador && r.implementador.usuario === user.usuario);
+      return mem.req.filter((r) => r.implementador && r.implementador.usuario === user.usuario);
     },
     visibleFor(user) {
-      if (user.role === 'comite' || user.role === 'admin') return readReq();
+      if (user.role === 'comite' || user.role === 'admin') return mem.req;
       if (user.role === 'desarrollador') {
         const asg = App.store.assignedTo(user);
         return App.store.mine(user).concat(asg.filter((r) => !(r.autor && r.autor.usuario === user.usuario)));
@@ -391,33 +344,33 @@
       return App.store.mine(user);
     },
     committeeMembers() {
-      return readUsers()
+      return mem.users
         .filter((u) => u.role === 'comite' && !u.superadmin && u.activo !== false)
         .map((u) => ({ usuario: u.user, nombre: u.name, githubUser: u.githubUser || '' }));
     },
     developers() {
-      return readUsers()
+      return mem.users
         .filter((u) => u.role === 'desarrollador' && u.activo !== false)
         .map((u) => ({ usuario: u.user, nombre: u.name, githubUser: u.githubUser || '' }));
     },
-    get: (id) => readReq().find((r) => r.id === id) || null,
-    exists: (id) => readReq().some((r) => r.id === id),
+    get: (id) => mem.req.find((r) => r.id === id) || null,
+    exists: (id) => mem.req.some((r) => r.id === id),
     save(rec) {
-      const list = readReq().slice();
+      const list = mem.req.slice();
       const i = list.findIndex((r) => r.id === rec.id);
       if (i >= 0) list[i] = rec; else list.push(rec);
-      writeReq(list);
+      mem.req = list;
       pushRecordToSupabase(rec);
       return rec;
     },
     update(id, fn) {
-      const list = readReq().slice();
+      const list = mem.req.slice();
       const i = list.findIndex((r) => r.id === id);
       if (i < 0) return null;
       const copy = JSON.parse(JSON.stringify(list[i]));
       fn(copy);
       list[i] = copy;
-      writeReq(list);
+      mem.req = list;
       pushRecordToSupabase(copy);
       return copy;
     },
@@ -425,7 +378,7 @@
       const y = new Date().getFullYear();
       const re = new RegExp('^' + prefix + '-' + y + '-(\\d+)$');
       let max = 0;
-      readReq().forEach((r) => {
+      mem.req.forEach((r) => {
         const m = re.exec(r.id);
         if (m) max = Math.max(max, parseInt(m[1], 10));
       });

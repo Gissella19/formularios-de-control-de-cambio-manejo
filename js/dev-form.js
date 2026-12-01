@@ -106,7 +106,6 @@
       const actions = {
         form: onFormButton, print: onPrint, send: onSend, prev: onPrev, next: onNext,
         hist: () => App.openHistory(), new: () => { nuevo(); App.show('form'); },
-        example: fillExample,
       };
       if (actions[b.getAttribute('data-act')]) actions[b.getAttribute('data-act')]();
     });
@@ -220,32 +219,6 @@
     q('solicitante').value = user.name;
     q('correo').value = user.email;
     if (q('repositorio') && !q('repositorio').value) q('repositorio').value = App.DEFAULT_REPO || '';
-  }
-
-  function fillExample() {
-    q('leadReviewer').value = 'Ing. Patricia Torres (Tech Lead / QA)';
-    q('departamento').value = 'Dirección de TI / Desarrollo';
-    q('repositorio').value = App.DEFAULT_REPO || 'equipo-dev-boleteria-manejo/Boleteria-Front-Manejo-IIParcial';
-    q('ramaOrigen').value = 'feature/CR-2026-login-oauth2';
-    q('ramaDestino').value = 'main (Producción)';
-    q('sistema').value = 'Módulo de Autenticación y Matrículas Web';
-    q('claseCambio').value = 'Normal';
-    q('tipoCambio').value = 'Evolutivo / mejora';
-    q('prioridad').value = 'Alta';
-    q('origen').value = 'Auditoría';
-    q('descripcion').value = 'Implementación de inicio de sesión único (SSO) mediante OAuth 2.0 y JWT. Se corrigen además los retardos en la generación de reportes concurrentes de matrícula estudiantil.';
-    q('justificacion').value = 'Resuelve las vulnerabilidades de seguridad identificadas en la auditoría técnica SCM-2026 y disminuye el tiempo de respuesta del servidor en horas de alta demanda institucional.';
-    q('riesgo').value = 'Medio';
-    q('ambiente').value = 'Producción';
-    q('pruebas').value = 'Pruebas unitarias ejecutadas con Jest (92% de cobertura). Pruebas de integración superadas en ambiente QA con 100 usuarios concurrentes sin fallos HTTP 500.';
-    q('rollout').value = '1. Ventana de despliegue: sábado 22:00-23:00\n2. Respaldar la base de datos\n3. Desplegar la versión v2.4.0 en el clúster (rolling update)\n4. Ejecutar pruebas de humo y validar el login SSO\n5. Notificar al equipo de soporte';
-    q('rollback').value = 'Se activa si falla el login o hay errores HTTP 500 sostenidos.\n1. git revert -m 1 HEAD\n2. Ejecutar rollback de base de datos: npm run db:rollback\n3. Re-desplegar la versión v2.3.9 en el clúster\n4. Verificar logs de monitoreo en Graylog';
-    updateCharCounters();
-    resizeAllTextareas();
-    saveDraft();
-    validator.validateStep(cur);
-    refresh();
-    App.toast('Datos de ejemplo cargados en el formulario.', 'info');
   }
 
   /* ---------- Navegación entre fases ---------- */

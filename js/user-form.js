@@ -68,7 +68,7 @@
       if (!b || !root.contains(b)) return;
       if (b.hasAttribute('data-edit')) { go(parseInt(b.getAttribute('data-edit'), 10)); return; }
       const actions = {
-        prev: () => go(cur - 1), next: onNext, print: () => window.print(), example: fillExample,
+        prev: () => go(cur - 1), next: onNext, print: () => window.print(),
         hist: () => (user && user.publico && last ? App.openTrack(last.id) : App.openHistory()),
         new: () => { nuevo(); App.show('form'); },
       };
@@ -145,27 +145,6 @@
       if (input) input.addEventListener('input', updateCharCounters);
     });
     updateCharCounters();
-  }
-
-  function fillExample() {
-    q('titulo').value = 'Agregar botón de exportación a Excel en el listado de empleados';
-    q('area').value = q('area').value || 'Recursos Humanos';
-    q('tel').value = q('tel').value || 'Ext. 4022';
-    q('tipo').selectedIndex = 1;
-    q('categoria').selectedIndex = 1;
-    q('sistema').value = 'Sistema de Gestión de Personal / Portal del Empleado';
-    q('desc').value = 'Al consultar la lista de asistencia, se requiere un botón que permita descargar el reporte en formato Excel (.xlsx) con todas las columnas visibles.';
-    q('just').value = 'Permitirá al equipo de nómina conciliar las horas trabajadas en menos tiempo y sin transcripciones manuales.';
-    const r = form.querySelector('input[name=prioridad][value="Media"]');
-    if (r) r.checked = true;
-    q('fecha').value = App.addDays(14);
-    q('aceptacion').value = "Al pulsar el botón 'Exportar Excel', se descarga el archivo con todas las columnas y abre sin errores en Excel.";
-    updateCharCounters();
-    resizeAllTextareas();
-    saveDraft();
-    validator.validateStep(cur);
-    refresh();
-    App.toast('Datos de ejemplo cargados en el formulario.', 'info');
   }
 
   function focusFirstField() {

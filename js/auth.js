@@ -14,12 +14,14 @@
     });
     validator.bind(() => { err.hidden = true; });
 
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.hidden = true;
       if (!validator.validateStep(0)) return;
 
-      const user = App.store.login(App.byId('lg-user').value, App.byId('lg-pass').value);
+      const user = App.store.loginAsync
+        ? await App.store.loginAsync(App.byId('lg-user').value, App.byId('lg-pass').value)
+        : App.store.login(App.byId('lg-user').value, App.byId('lg-pass').value);
       if (!user) {
         err.textContent = 'Usuario o contraseña incorrectos.';
         err.hidden = false;
