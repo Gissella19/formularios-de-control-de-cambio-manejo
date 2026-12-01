@@ -84,22 +84,23 @@
     $('login-view').hidden = false;
   };
 
-  App.openTrack = async function (rawCode) {
+  App.openTrack = async function (rawCode, skipSync) {
     const code = String(rawCode || '').trim().toUpperCase();
     const errEl = $('track-error');
     if (!code) {
       if (errEl) { errEl.textContent = 'Ingrese el código de su solicitud (ej. RFC-2026-0001).'; errEl.hidden = false; }
       return false;
     }
-    if (App.store.sync) {
+    if (!skipSync && App.store.sync) {
       await App.store.sync();
     }
     const rec = App.store.all().find((r) => String(r.id || '').toUpperCase() === code) || null;
     if (!rec) {
       if (errEl) { errEl.textContent = 'No se encontró ninguna solicitud con el código «' + code + '».'; errEl.hidden = false; }
-      App.toastError('No se encontró la solicitud ' + code + '.');
+      if (!skipSync) App.toastError('No se encontró la solicitud ' + code + '.');
       return false;
     }
+    App._trackCode = rec.id;
     if (errEl) errEl.hidden = true;
 
     const W = App.Workflow;
@@ -145,7 +146,7 @@
       }).join('');
     }
 
-    App.show('track');
+    if (!skipSync) App.show('track');
     return true;
   };
 
@@ -263,6 +264,37 @@
     $('lg-user').focus();
   };
 
+  function isEditingActive(viewId) {
+    if (document.querySelector('.modal-bg:not([hidden]), .modal:not([hidden]), dialog[open]')) return true;
+    const active = document.activeElement;
+    if (!active || active === document.body) return false;
+    const tag = active.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return false;
+    const container = viewId ? $(viewId) : null;
+    return container ? container.contains(active) : true;
+  }
+
+  function refreshActiveView() {
+    if (App.view === 'login' || App.view === 'form') return;
+    if (App.view === 'track' && App._trackCode) {
+      App.openTrack(App._trackCode, true);
+      return;
+    }
+    if (!App.user) return;
+    if (App.view === 'hist') {
+      if (!isEditingActive('view-hist')) App.History.render(App.user);
+    } else if (App.view === 'dash' && App.Dashboard) {
+      if (!isEditingActive('view-dash')) App.Dashboard.render(App.user);
+    } else if (App.view === 'admin' && App.Admin) {
+      if (!isEditingActive('view-admin')) App.Admin.render();
+    } else if (App.view === 'detail' && App.Review && App.Review.current()) {
+      if (!isEditingActive('view-detail')) {
+        const fresh = App.store.get(App.Review.current());
+        if (fresh) App.History.detail(fresh, true);
+      }
+    }
+  }
+
   /* ---------- Inicio ---------- */
   function init() {
     App.Auth.init();
@@ -272,6 +304,8 @@
     App.Impl.init();
     if (App.Dashboard) App.Dashboard.init();
     if (App.Admin) App.Admin.init();
+    if (App.store.onSync) App.store.onSync(refreshActiveView);
+    if (App.store.startRealtime) App.store.startRealtime();
     if ($('btnLogout')) $('btnLogout').addEventListener('click', App.logout);
     if ($('btnLogoutHist')) $('btnLogoutHist').addEventListener('click', App.logout);
     if ($('btnLogoutDash')) $('btnLogoutDash').addEventListener('click', App.logout);

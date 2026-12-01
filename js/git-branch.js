@@ -128,7 +128,8 @@
         '</div>' +
         '<div class="f"><label class="l req" for="gitBranch">Rama de trabajo</label>' +
           '<input id="gitBranch" class="mono" list="gitBranchList" autocapitalize="off" spellcheck="false" placeholder="feature/' + App.esc(rec.id) + '-…" value="' +
-          App.esc((g && g.rama) || '') + '" /><datalist id="gitBranchList"></datalist></div>' +
+          App.esc((g && g.rama) || '') + '" /><datalist id="gitBranchList"></datalist>' +
+          '<select id="gitBranchSelect" class="mono" style="margin-top:6px" aria-label="Ramas cargadas desde GitHub" hidden></select></div>' +
         (g && g.repositorio && g.rama
           ? '<p class="side-note" style="margin-top:-4px"><a class="git-link mono" target="_blank" rel="noopener noreferrer" href="' +
               App.esc(branchUrl(g.repositorio, g.rama)) + '">Abrir rama en GitHub ↗</a></p>'
@@ -304,9 +305,26 @@
       if (!res.ok) { showMsg('', ''); showErr(networkProblem(res)); return; }
       const list = await res.json();
       const names = (Array.isArray(list) ? list : []).map((b) => b.name);
-      $('gitBranchList').innerHTML = names.map((n) => '<option value="' + App.esc(n) + '"></option>').join('');
+      if ($('gitBranchList')) {
+        $('gitBranchList').innerHTML = names.map((n) => '<option value="' + App.esc(n) + '"></option>').join('');
+      }
+      const sel = $('gitBranchSelect');
+      if (sel) {
+        if (names.length) {
+          sel.innerHTML =
+            '<option value="">— Seleccionar rama de GitHub (' + names.length + ') —</option>' +
+            names.map((n) => '<option value="' + App.esc(n) + '">' + App.esc(n) + '</option>').join('');
+          const cur = ($('gitBranch') ? $('gitBranch').value : '').trim();
+          sel.value = names.indexOf(cur) >= 0 ? cur : '';
+          sel.hidden = false;
+          sel.focus();
+        } else {
+          sel.innerHTML = '';
+          sel.hidden = true;
+        }
+      }
       showMsg('ok', names.length
-        ? names.length + (names.length === 1 ? ' rama cargada' : ' ramas cargadas') + ': pulse el campo «Rama de trabajo» para elegir o escriba una nueva.'
+        ? names.length + (names.length === 1 ? ' rama cargada' : ' ramas cargadas') + ': seleccione una en el desplegable o escriba una rama nueva arriba.'
         : 'El repositorio no tiene ramas.');
     } catch (e) {
       showMsg('', ''); showErr(failed());
@@ -428,6 +446,15 @@
     $('detailSide').addEventListener('input', (e) => {
       if (e.target.id === 'gitRepo' || e.target.id === 'gitBranch') showErr('');
       if (e.target.id === 'gitTokenInput') setToken(e.target.value);
+    });
+    $('detailSide').addEventListener('change', (e) => {
+      if (e.target.id === 'gitBranchSelect' && e.target.value) {
+        if ($('gitBranch')) {
+          $('gitBranch').value = e.target.value;
+          $('gitBranch').focus();
+        }
+        showErr('');
+      }
     });
   }
 

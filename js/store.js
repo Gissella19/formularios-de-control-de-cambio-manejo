@@ -13,6 +13,68 @@
   let sbClient = null;
   let sbReady = false;
   let pendingPush = Promise.resolve();
+  let lastSnapshot = '';
+  let realtimeChannel = null;
+  let pollTimer = null;
+  let realtimeDebounce = null;
+  const syncListeners = [];
+
+  function computeSnapshot() {
+    try {
+      return JSON.stringify({ req: mem.req, users: mem.users });
+    } catch (e) {
+      return String(Date.now());
+    }
+  }
+
+  function notifySyncListeners() {
+    const snap = computeSnapshot();
+    if (snap === lastSnapshot) return false;
+    lastSnapshot = snap;
+    syncListeners.forEach((fn) => {
+      try { fn(); } catch (e) {}
+    });
+    return true;
+  }
+
+  function startRealtime() {
+    const sb = getClient();
+    if (!sb) return;
+
+    if (!realtimeChannel && typeof sb.channel === 'function') {
+      const scheduleRefresh = () => {
+        if (realtimeDebounce) clearTimeout(realtimeDebounce);
+        realtimeDebounce = setTimeout(() => {
+          syncFromSupabase(true);
+        }, 300);
+      };
+      try {
+        realtimeChannel = sb
+          .channel('scm-realtime-sync')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitudes' }, scheduleRefresh)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitud_votos' }, scheduleRefresh)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitud_actividad' }, scheduleRefresh)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios' }, scheduleRefresh)
+          .subscribe();
+      } catch (e) {
+        realtimeChannel = null;
+      }
+    }
+
+    if (!pollTimer) {
+      pollTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        syncFromSupabase(true);
+      }, 8000);
+    }
+
+    if (typeof document !== 'undefined' && !startRealtime._visBound) {
+      startRealtime._visBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') syncFromSupabase(true);
+      });
+    }
+  }
 
   function queuePush(rec) {
     const snap = JSON.parse(JSON.stringify(rec));
@@ -229,7 +291,7 @@
     }
   }
 
-  async function syncFromSupabase() {
+  async function syncFromSupabase(notifyChanges) {
     const sb = getClient();
     if (!sb) return false;
     try {
@@ -260,6 +322,11 @@
         mem.req = sRes.data.map((row) => rowToRec(row, votosMap[row.id], actMap[row.id]));
       }
       sbReady = true;
+      if (notifyChanges) {
+        notifySyncListeners();
+      } else {
+        lastSnapshot = computeSnapshot();
+      }
       return true;
     } catch (e) {
       return false;
@@ -269,6 +336,12 @@
   App.store = {
     isCloudConnected: () => sbReady,
     sync: syncFromSupabase,
+    startRealtime,
+    onSync(fn) {
+      if (typeof fn === 'function' && syncListeners.indexOf(fn) < 0) {
+        syncListeners.push(fn);
+      }
+    },
 
     /* ---- Sesión ---- */
     login(user, pass) {
