@@ -12,6 +12,13 @@
   const mem = { req: [], users: [], ses: null };
   let sbClient = null;
   let sbReady = false;
+  let pendingPush = Promise.resolve();
+
+  function queuePush(rec) {
+    const snap = JSON.parse(JSON.stringify(rec));
+    pendingPush = pendingPush.then(() => pushRecordToSupabase(snap)).catch(() => {});
+    return pendingPush;
+  }
 
   // Limpiar cualquier rastro antiguo de localStorage para garantizar fuente única en BD
   try {
@@ -226,6 +233,7 @@
     const sb = getClient();
     if (!sb) return false;
     try {
+      await pendingPush;
       const [uRes, sRes, vRes, aRes] = await Promise.all([
         sb.from('usuarios').select('*').order('creado_en', { ascending: true }),
         sb.from('solicitudes').select('*').order('creada_en', { ascending: false }),
@@ -360,7 +368,7 @@
       const i = list.findIndex((r) => r.id === rec.id);
       if (i >= 0) list[i] = rec; else list.push(rec);
       mem.req = list;
-      pushRecordToSupabase(rec);
+      queuePush(rec);
       return rec;
     },
     update(id, fn) {
@@ -371,7 +379,7 @@
       fn(copy);
       list[i] = copy;
       mem.req = list;
-      pushRecordToSupabase(copy);
+      queuePush(copy);
       return copy;
     },
     nextId(prefix) {

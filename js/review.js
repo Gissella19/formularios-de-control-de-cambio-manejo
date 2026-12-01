@@ -195,7 +195,7 @@
         });
         if (!upd) return;
         App.toastSuccess(rec.id + ': ' + from + ' → ' + to + '.');
-        if (App.view === 'detail') App.History.detail(upd); else App.History.refresh();
+        if (App.view === 'detail') App.History.detail(upd, true); else App.History.refresh();
       },
     });
   }
@@ -400,7 +400,7 @@
     closeEdit();
     if (upd) {
       App.toastSuccess('Solicitud ' + id + ' modificada (' + cambios.length + (cambios.length === 1 ? ' campo' : ' campos') + ').');
-      App.History.detail(upd);
+      App.History.detail(upd, true);
     }
   }
 
