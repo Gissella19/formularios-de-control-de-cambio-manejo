@@ -129,7 +129,9 @@
     form.addEventListener('change', saveDraft);
   }
 
-  const DRAFT_KEY = 'rfc-draft-dev';
+  const draftKey = () => 'rfc-draft-dev-' + (user && user.usuario ? user.usuario : 'anon');
+  try { sessionStorage.removeItem('rfc-draft-dev'); } catch (e) {}
+
   function saveDraft() {
     if (sent) return;
     try {
@@ -138,17 +140,17 @@
         const el = q(id);
         if (el) d[id] = el.value;
       });
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+      sessionStorage.setItem(draftKey(), JSON.stringify(d));
     } catch (e) {}
   }
 
   function restoreDraft() {
     try {
-      const raw = sessionStorage.getItem(DRAFT_KEY);
+      const raw = sessionStorage.getItem(draftKey());
       if (!raw) return false;
       const d = JSON.parse(raw);
       ALL_FIELDS.forEach((id) => {
-        if (d[id] != null && id !== 'codigo') {
+        if (d[id] != null && d[id] !== '' && id !== 'codigo') {
           const el = q(id);
           if (el) el.value = d[id];
         }
@@ -158,7 +160,7 @@
   }
 
   function clearDraft() {
-    try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(draftKey()); } catch (e) {}
   }
 
   function bindCharCounters() {

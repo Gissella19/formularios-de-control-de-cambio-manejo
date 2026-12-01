@@ -102,19 +102,22 @@
     if (q('uCodigoDisplay')) q('uCodigoDisplay').textContent = App.store.nextId('RFC');
   }
 
-  /* ---------- Borrador, contadores y ejemplo (igual que el formulario técnico) ---------- */
+  const draftKey = () => 'rfc-draft-user-' + (user && user.usuario ? user.usuario : 'publico');
+  try { sessionStorage.removeItem('rfc-draft-user'); } catch (e) {}
+
+  /* ---------- Borrador, contadores (igual que el formulario técnico) ---------- */
   function saveDraft() {
     if (sent) return;
     try {
       const d = {};
       DRAFT_FIELDS.forEach((id) => { d[id] = q(id).value; });
       d.prioridad = prio();
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+      sessionStorage.setItem(draftKey(), JSON.stringify(d));
     } catch (e) {}
   }
   function restoreDraft() {
     try {
-      const raw = sessionStorage.getItem(DRAFT_KEY);
+      const raw = sessionStorage.getItem(draftKey());
       if (!raw) return;
       const d = JSON.parse(raw);
       DRAFT_FIELDS.forEach((id) => { if (d[id] != null && d[id] !== '') q(id).value = d[id]; });
@@ -125,7 +128,7 @@
     } catch (e) {}
   }
   function clearDraft() {
-    try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(draftKey()); } catch (e) {}
   }
 
   function updateCharCounters() {
