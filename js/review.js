@@ -570,7 +570,8 @@
         '<p class="side-note">' + App.esc(st.desc) + '</p>';
     const estNorm = W().normalize(rec.estado);
     const esAutor = !!rec.autor && rec.autor.usuario === user.usuario;
-    const autorPuedeEditar = !comite && esAutor && (estNorm === 'Cambios solicitados' || estNorm === 'Recibida');
+    const devEnCambios = user.role === 'desarrollador' && rec.tipo === 'tecnica' && estNorm === 'Cambios solicitados';
+    const autorPuedeEditar = !comite && ((esAutor && (estNorm === 'Cambios solicitados' || estNorm === 'Recibida')) || devEnCambios);
     if (comite) {
       html += trans.length
         ? '<div class="side-actions">' +
