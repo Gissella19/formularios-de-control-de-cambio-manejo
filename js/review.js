@@ -387,6 +387,7 @@
     }
     const motivo = $('ed-motivo').value.trim();
     const id = editId;
+    const reenvia = !isCommittee(App.user) && W().normalize(rec.estado) === 'Cambios solicitados';
     const upd = App.store.update(id, (r) => {
       r.cambio = r.cambio || {};
       r.planificacion = r.planificacion || {};
@@ -396,10 +397,22 @@
         cambios: cambios.map((c) => ({ campo: c.campo, antes: c.antes, despues: c.despues })),
         comentario: motivo,
       }));
+      if (reenvia) {
+        r.estado = 'En revisión';
+        W().log(r, W().activity('estado', App.user, {
+          de: 'Cambios solicitados',
+          a: 'En revisión',
+          comentario: motivo || 'El solicitante aplicó las correcciones solicitadas por el comité.',
+        }));
+      }
     });
     closeEdit();
     if (upd) {
-      App.toastSuccess('Solicitud ' + id + ' modificada (' + cambios.length + (cambios.length === 1 ? ' campo' : ' campos') + ').');
+      App.toastSuccess(
+        reenvia
+          ? 'Solicitud ' + id + ' corregida y reenviada a revisión (' + cambios.length + (cambios.length === 1 ? ' campo' : ' campos') + ').'
+          : 'Solicitud ' + id + ' modificada (' + cambios.length + (cambios.length === 1 ? ' campo' : ' campos') + ').'
+      );
       App.History.detail(upd, true);
     }
   }
@@ -555,12 +568,25 @@
         '<h3 class="side-h">Estado</h3>' +
         '<div class="side-state">' + W().pill(rec.estado) + '</div>' +
         '<p class="side-note">' + App.esc(st.desc) + '</p>';
+    const estNorm = W().normalize(rec.estado);
+    const esAutor = !!rec.autor && rec.autor.usuario === user.usuario;
+    const autorPuedeEditar = !comite && esAutor && (estNorm === 'Cambios solicitados' || estNorm === 'Recibida');
     if (comite) {
       html += trans.length
         ? '<div class="side-actions">' +
             trans.map((t) => '<button type="button" class="btn sm tr-' + t.kind + '" data-trans="' + App.esc(t.to) + '">' + App.esc(t.label) + '</button>').join('') +
           '</div>'
         : '<p class="side-note">Solicitud cerrada: no admite más transiciones.</p>';
+    } else if (autorPuedeEditar) {
+      html +=
+        (estNorm === 'Cambios solicitados'
+          ? '<p class="side-note">El comité solicitó ajustes. Edite la solicitud para reenviarla automáticamente a revisión.</p>'
+          : '') +
+        '<div class="side-actions">' +
+          '<button type="button" class="btn sm" data-edit-rec="1">' +
+            (estNorm === 'Cambios solicitados' ? 'Corregir y reenviar a revisión' : 'Modificar solicitud') +
+          '</button>' +
+        '</div>';
     }
     html += '</div>';
 
