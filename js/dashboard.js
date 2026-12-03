@@ -160,17 +160,20 @@
     msState[key] = msState[key].filter((v) => validSet.has(v));
     const sel = msState[key];
 
-    panel.innerHTML = options
-      .map((o) => {
-        const checked = sel.indexOf(o.value) >= 0;
-        return (
-          '<label class="dash-ms-opt' + (checked ? ' is-checked' : '') + '">' +
-            '<input type="checkbox" data-ms-key="' + App.esc(key) + '" value="' + App.esc(o.value) + '"' + (checked ? ' checked' : '') + ' />' +
-            '<span>' + App.esc(o.label) + '</span>' +
-          '</label>'
-        );
-      })
-      .join('');
+    const noneActive = sel.length === 0;
+    panel.innerHTML =
+      '<button type="button" class="dash-ms-none' + (noneActive ? ' is-checked' : '') + '" data-ms-clear="' + App.esc(key) + '">Ninguno (sin filtro)</button>' +
+      options
+        .map((o) => {
+          const checked = sel.indexOf(o.value) >= 0;
+          return (
+            '<label class="dash-ms-opt' + (checked ? ' is-checked' : '') + '">' +
+              '<input type="checkbox" data-ms-key="' + App.esc(key) + '" value="' + App.esc(o.value) + '"' + (checked ? ' checked' : '') + ' />' +
+              '<span>' + App.esc(o.label) + '</span>' +
+            '</label>'
+          );
+        })
+        .join('');
 
     const sum = det.querySelector('summary');
     if (sum) {
@@ -323,8 +326,10 @@
   }
 
   /* ---------- Cálculo de KPIs y agregaciones ---------- */
-  function computeMetrics(list) {
+  function computeMetrics(list, activeFilters) {
     const total = list.length;
+    const fDev = (activeFilters && Array.isArray(activeFilters.dev)) ? activeFilters.dev : [];
+    const fCom = (activeFilters && Array.isArray(activeFilters.comite)) ? activeFilters.comite : [];
     const byClase = { Normal: 0, 'Estándar': 0, Emergencia: 0, 'Sin clasificar': 0 };
     const bySituation = { proceso: 0, finalizado: 0, rechazado: 0 };
     const byEstado = {};
@@ -378,16 +383,28 @@
 
       const devs = getDevActors(r);
       if (devs.length === 0) {
-        byDev['Sin asignar'] = (byDev['Sin asignar'] || 0) + 1;
+        if (!fDev.length || fDev.indexOf('sin') >= 0) {
+          byDev['Sin asignar'] = (byDev['Sin asignar'] || 0) + 1;
+        }
       } else {
-        devs.forEach((d) => { byDev[d.nombre] = (byDev[d.nombre] || 0) + 1; });
+        devs.forEach((d) => {
+          if (!fDev.length || fDev.indexOf(d.usuario) >= 0) {
+            byDev[d.nombre] = (byDev[d.nombre] || 0) + 1;
+          }
+        });
       }
 
       const coms = getCommitteeActors(r);
       if (coms.length === 0) {
-        byComite['Sin intervención'] = (byComite['Sin intervención'] || 0) + 1;
+        if (!fCom.length || fCom.indexOf('sin') >= 0) {
+          byComite['Sin intervención'] = (byComite['Sin intervención'] || 0) + 1;
+        }
       } else {
-        coms.forEach((c) => { byComite[c.nombre] = (byComite[c.nombre] || 0) + 1; });
+        coms.forEach((c) => {
+          if (!fCom.length || fCom.indexOf(c.usuario) >= 0) {
+            byComite[c.nombre] = (byComite[c.nombre] || 0) + 1;
+          }
+        });
       }
     });
 
@@ -765,7 +782,7 @@
 
     const filters = readFilters();
     const filtered = filterRecords(all, filters);
-    const m = computeMetrics(filtered);
+    const m = computeMetrics(filtered, filters);
 
     if ($('dashCount')) {
       $('dashCount').textContent =
@@ -968,6 +985,18 @@
         }
         currentPage = 1;
         updateView();
+      });
+      dashView.addEventListener('click', (e) => {
+        const clr = e.target.closest('[data-ms-clear]');
+        if (!clr) return;
+        const key = clr.getAttribute('data-ms-clear');
+        if (msState[key]) {
+          msState[key] = [];
+          const det = clr.closest('.dash-ms');
+          if (det) det.removeAttribute('open');
+          currentPage = 1;
+          updateView();
+        }
       });
     }
     // Cerrar desplegables multi-selección al hacer clic fuera
