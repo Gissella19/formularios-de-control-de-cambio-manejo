@@ -363,8 +363,11 @@
 
             <div class="dash-chart-card">
               <div class="dash-chart-head">
-                <h3>Evolución de solicitudes por fecha</h3>
-                <span class="dash-chart-tag">Columnas · clic para filtrar</span>
+                <h3>Evolución por fecha y desarrollador</h3>
+                <div class="dash-mode-toggle" id="dashTimelineToggle" role="group" aria-label="Tipo de fecha">
+                  <button type="button" class="dash-mode-btn is-active" data-tl-mode="impl">Implementación</button>
+                  <button type="button" class="dash-mode-btn" data-tl-mode="creada">Creación</button>
+                </div>
               </div>
               <div id="dashColTimeline" class="dash-chart-body"></div>
             </div>

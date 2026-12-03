@@ -20,6 +20,18 @@
   let lastFilteredList = [];
   let devNameToUser = {};
   let comNameToUser = {};
+  let timelineMode = 'impl'; // 'impl' (fecha de implementación) | 'creada' (fecha de creación)
+
+  const DEV_PALETTE = [
+    '#2563eb',
+    '#0d9488',
+    '#7c3aed',
+    '#ea580c',
+    '#db2777',
+    '#0284c7',
+    '#16a34a',
+    '#ca8a04',
+  ];
 
   /* Estado de filtros multi-selección (arrays vacíos = todos) */
   const msState = {
@@ -145,6 +157,22 @@
   function dateOnly(iso) {
     if (!iso) return '';
     return String(iso).slice(0, 10);
+  }
+
+  function getImplementedDate(rec) {
+    if (getSituation(rec) !== 'finalizado') return '';
+    if (Array.isArray(rec.actividad)) {
+      const closeEv = rec.actividad
+        .slice()
+        .reverse()
+        .find((a) => a && a.tipo === 'estado' && a.a === 'Implementada' && a.fecha);
+      if (closeEv) return dateOnly(closeEv.fecha);
+    }
+    return dateOnly(rec.actualizada) || dateOnly(rec.creada);
+  }
+
+  function getTimelineDate(rec) {
+    return timelineMode === 'impl' ? getImplementedDate(rec) : dateOnly(rec.creada);
   }
 
   function fmtPct(n, total) {
@@ -335,9 +363,9 @@
         if (f.semver.indexOf(vt) < 0) return false;
       }
 
-      const d = dateOnly(r.creada);
-      if (f.from && d && d < f.from) return false;
-      if (f.to && d && d > f.to) return false;
+      const d = getTimelineDate(r);
+      if (f.from && (!d || d < f.from)) return false;
+      if (f.to && (!d || d > f.to)) return false;
       return true;
     });
   }
@@ -357,6 +385,8 @@
     const byComite = {};
     const byTipo = { tecnica: 0, usuario: 0 };
     const byDate = {};
+    const byDateDev = {};
+    let timelineTotal = 0;
     const matrixPrioRiesgo = {};
     let emergenciaActivos = 0;
     let leadSumHours = 0;
@@ -393,8 +423,26 @@
         matrixPrioRiesgo[pr][rgKey] += 1;
       }
 
-      const day = dateOnly(r.creada) || 'Sin fecha';
-      byDate[day] = (byDate[day] || 0) + 1;
+      const day = getTimelineDate(r);
+      if (day) {
+        byDate[day] = (byDate[day] || 0) + 1;
+        timelineTotal += 1;
+        if (!byDateDev[day]) byDateDev[day] = {};
+        const tDevs = getDevActors(r);
+        if (tDevs.length === 0) {
+          if (!fDev.length || fDev.indexOf('sin') >= 0) {
+            if (!byDateDev[day]['Sin asignar']) byDateDev[day]['Sin asignar'] = [];
+            byDateDev[day]['Sin asignar'].push(r.id);
+          }
+        } else {
+          tDevs.forEach((dObj) => {
+            if (!fDev.length || fDev.indexOf(dObj.usuario) >= 0) {
+              if (!byDateDev[day][dObj.nombre]) byDateDev[day][dObj.nombre] = [];
+              byDateDev[day][dObj.nombre].push(r.id);
+            }
+          });
+        }
+      }
 
       if (r.revision && r.revision.version && r.revision.version.tipo) {
         const vt = r.revision.version.tipo;
@@ -469,6 +517,8 @@
       byComite,
       byTipo,
       byDate,
+      byDateDev,
+      timelineTotal,
       matrixPrioRiesgo,
       emergenciaActivos,
       avgLeadText,
@@ -613,33 +663,126 @@
     );
   }
 
-  /* ---------- Render de Gráfico de Columnas Verticales ---------- */
-  function renderColumnsHTML(byDate, total, activeDate) {
-    const days = Object.keys(byDate).sort();
+  /* ---------- Render de Gráfico de Columnas Agrupadas (Fecha × Desarrollador) ---------- */
+  function renderColumnsHTML(byDateDev, byDate, timelineTotal, activeDate, activeDevs) {
+    const days = Object.keys(byDateDev).sort();
     if (!days.length) {
-      return '<p class="side-note" style="margin:6px 0">Sin registros en el rango de fechas.</p>';
+      return (
+        '<p class="side-note" style="margin:6px 0">' +
+        (timelineMode === 'impl'
+          ? 'No hay tickets implementados en el filtro actual. Seleccione «Creación» para ver solicitudes en curso.'
+          : 'Sin registros en el rango de fechas.') +
+        '</p>'
+      );
     }
-    const maxVal = days.reduce((m, d) => Math.max(m, byDate[d]), 0) || 1;
+
+    // Recolectar desarrolladores presentes y sus totales en esta línea de tiempo
+    const devTotals = {};
+    let maxBarVal = 1;
+    days.forEach((d) => {
+      const bucket = byDateDev[d] || {};
+      Object.keys(bucket).forEach((devName) => {
+        const cnt = bucket[devName].length;
+        devTotals[devName] = (devTotals[devName] || 0) + cnt;
+        if (cnt > maxBarVal) maxBarVal = cnt;
+      });
+    });
+
+    const devNames = Object.keys(devTotals).sort((a, b) => {
+      if (a === 'Sin asignar') return 1;
+      if (b === 'Sin asignar') return -1;
+      return devTotals[b] - devTotals[a] || a.localeCompare(b);
+    });
+
+    if (!devNames.length) {
+      return '<p class="side-note" style="margin:6px 0">Sin actividad de desarrolladores en este rango.</p>';
+    }
+
+    // Asignar color consistente por desarrollador
+    const devColor = {};
+    let colorIdx = 0;
+    devNames.forEach((name) => {
+      if (name === 'Sin asignar') {
+        devColor[name] = '#94a3b8';
+      } else {
+        devColor[name] = DEV_PALETTE[colorIdx % DEV_PALETTE.length];
+        colorIdx += 1;
+      }
+    });
+
+    const modeLbl = timelineMode === 'impl' ? 'Implementado' : 'Creado';
+
+    const clusters = days
+      .map((d) => {
+        const bucket = byDateDev[d] || {};
+        const shortDate = d.length === 10 ? d.slice(8, 10) + '/' + d.slice(5, 7) : d;
+        const isDayAct = activeDate && activeDate === d;
+        const dayDevNames = devNames.filter((name) => bucket[name] && bucket[name].length > 0);
+        const daySum = (byDate && byDate[d]) || dayDevNames.reduce((acc, name) => acc + bucket[name].length, 0);
+
+        const barsHtml = dayDevNames
+          .map((name) => {
+            const ids = bucket[name];
+            const val = ids.length;
+            const h = Math.max(14, Math.round((val / maxBarVal) * 100));
+            const p = fmtPct(val, timelineTotal);
+            const userKey = name === 'Sin asignar' ? 'sin' : (devNameToUser[name] || '');
+            const isBarAct = isDayAct && userKey && activeDevs.indexOf(userKey) >= 0;
+            const fAttrs = userKey
+              ? ' data-f-key="fecha_dev" data-f-val="' + App.esc(d + '|' + userKey) + '"'
+              : ' data-f-key="fecha" data-f-val="' + App.esc(d) + '"';
+            const idsPreview = ids.slice(0, 6).join(', ') + (ids.length > 6 ? ' (+' + (ids.length - 6) + ')' : '');
+            return (
+              '<div class="dash-grp-bar is-clickable' + (isBarAct ? ' is-active' : '') + '"' + fAttrs +
+              ' data-tip-title="' + App.esc(name) + ' · ' + App.esc(shortDate) + ' (' + modeLbl + ')"' +
+              ' data-tip-val="' + val + '" data-tip-pct="' + p + '" data-tip-total="' + timelineTotal + '"' +
+              ' data-tip-extra="' + App.esc(idsPreview) + '">' +
+                '<span class="dash-grp-num">' + val + '</span>' +
+                '<div class="dash-grp-track">' +
+                  '<div class="dash-grp-fill" style="height:' + h + '%; background:' + devColor[name] + ';"></div>' +
+                '</div>' +
+              '</div>'
+            );
+          })
+          .join('');
+
+        return (
+          '<div class="dash-grp-cluster' + (isDayAct ? ' is-day-active' : '') + '">' +
+            '<div class="dash-grp-bars">' + barsHtml + '</div>' +
+            '<button type="button" class="dash-grp-lbl is-clickable' + (isDayAct ? ' is-active' : '') + '" ' +
+              'data-f-key="fecha" data-f-val="' + App.esc(d) + '" ' +
+              'data-tip-title="Fecha ' + App.esc(d) + ' (' + modeLbl + ')" data-tip-val="' + daySum + '" ' +
+              'data-tip-pct="' + fmtPct(daySum, timelineTotal) + '" data-tip-total="' + timelineTotal + '">' +
+              App.esc(shortDate) +
+            '</button>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    const legendHtml = devNames
+      .map((name) => {
+        const val = devTotals[name];
+        const userKey = name === 'Sin asignar' ? 'sin' : (devNameToUser[name] || null);
+        const isAct = userKey !== null && activeDevs.indexOf(userKey) >= 0;
+        const fAttrs = userKey !== null
+          ? ' data-f-key="dev" data-f-val="' + App.esc(userKey) + '"'
+          : '';
+        return (
+          '<span class="dash-grp-leg-item' + (fAttrs ? ' is-clickable' : '') + (isAct ? ' is-active' : '') + '"' + fAttrs +
+          ' data-tip-title="' + App.esc(name) + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, timelineTotal) + '" data-tip-total="' + timelineTotal + '">' +
+            '<span class="dash-dot" style="background:' + devColor[name] + '"></span>' +
+            '<span>' + App.esc(name) + '</span>' +
+            '<b>' + val + '</b>' +
+          '</span>'
+        );
+      })
+      .join('');
+
     return (
-      '<div class="dash-cols">' +
-      days
-        .map((d) => {
-          const val = byDate[d];
-          const h = val > 0 ? Math.max(10, Math.round((val / maxVal) * 100)) : 0;
-          const p = fmtPct(val, total);
-          const shortDate = d.length === 10 ? d.slice(8, 10) + '/' + d.slice(5, 7) : d;
-          const isAct = activeDate && activeDate === d;
-          return (
-            '<div class="dash-col-item is-clickable' + (isAct ? ' is-active' : '') + '" ' +
-            'data-f-key="fecha" data-f-val="' + App.esc(d) + '" ' +
-            'data-tip-title="Fecha ' + App.esc(d) + '" data-tip-val="' + val + '" data-tip-pct="' + p + '" data-tip-total="' + total + '">' +
-              '<span class="dash-col-num">' + val + '</span>' +
-              '<div class="dash-col-track"><div class="dash-col-fill" style="height:' + h + '%;"></div></div>' +
-              '<span class="dash-col-lbl">' + App.esc(shortDate) + '</span>' +
-            '</div>'
-          );
-        })
-        .join('') +
+      '<div class="dash-grouped-wrap">' +
+        '<div class="dash-grouped-cols">' + clusters + '</div>' +
+        '<div class="dash-grp-legend">' + legendHtml + '</div>' +
       '</div>'
     );
   }
@@ -808,6 +951,27 @@
         currentPage = 1;
         updateView();
       }
+    } else if (key === 'fecha_dev') {
+      const parts = String(val).split('|');
+      const f = $('dashDateFrom');
+      const t = $('dashDateTo');
+      if (parts.length === 2 && f && t) {
+        const day = parts[0];
+        const devKey = parts[1];
+        const sameDay = f.value === day && t.value === day;
+        const hasDev = msState.dev.indexOf(devKey) >= 0;
+        if (sameDay && hasDev) {
+          f.value = '';
+          t.value = '';
+          msState.dev = msState.dev.filter((x) => x !== devKey);
+        } else {
+          f.value = day;
+          t.value = day;
+          if (!hasDev) msState.dev.push(devKey);
+        }
+        currentPage = 1;
+        updateView();
+      }
     } else if (key === 'matriz') {
       const parts = String(val).split('|');
       if (parts.length === 2) {
@@ -868,7 +1032,7 @@
 
     if ($('dashColTimeline')) {
       const activeDay = filters.from && filters.from === filters.to ? filters.from : '';
-      $('dashColTimeline').innerHTML = renderColumnsHTML(m.byDate, m.total, activeDay);
+      $('dashColTimeline').innerHTML = renderColumnsHTML(m.byDateDev, m.byDate, m.timelineTotal, activeDay, filters.dev);
     }
 
     if ($('dashMatrixPrioRiesgo')) {
@@ -991,10 +1155,12 @@
       const val = el.getAttribute('data-tip-val') || '0';
       const pct = el.getAttribute('data-tip-pct') || '0%';
       const tot = el.getAttribute('data-tip-total') || '0';
+      const extra = el.getAttribute('data-tip-extra') || '';
       const clickable = el.hasAttribute('data-f-key');
       tip.innerHTML =
         '<div class="dt-title">' + App.esc(title) + '</div>' +
         '<div class="dt-val">Total: <b>' + App.esc(val) + '</b> de ' + App.esc(tot) + ' <span class="dt-pct">(' + App.esc(pct) + ')</span></div>' +
+        (extra ? '<div class="dt-extra">Tickets: ' + App.esc(extra) + '</div>' : '') +
         (clickable ? '<div class="dt-hint">Clic para agregar/quitar filtro</div>' : '');
       tip.hidden = false;
       const pad = 14;
@@ -1103,6 +1269,20 @@
     });
 
     if ($('btnDashReset')) $('btnDashReset').addEventListener('click', resetFilters);
+    if ($('dashTimelineToggle')) {
+      $('dashTimelineToggle').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tl-mode]');
+        if (!btn) return;
+        const mode = btn.getAttribute('data-tl-mode');
+        if (mode !== 'impl' && mode !== 'creada') return;
+        timelineMode = mode;
+        $('dashTimelineToggle').querySelectorAll('[data-tl-mode]').forEach((b) => {
+          b.classList.toggle('is-active', b === btn);
+        });
+        currentPage = 1;
+        updateView();
+      });
+    }
     if ($('btnDashBack')) $('btnDashBack').addEventListener('click', () => App.openHistory());
     if ($('btnDashCsv')) $('btnDashCsv').addEventListener('click', exportCSV);
     if ($('btnDashPrint')) $('btnDashPrint').addEventListener('click', () => window.print());
