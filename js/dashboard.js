@@ -39,12 +39,27 @@
     return 'proceso';
   }
 
+  function canonicalUserName(usuario, fallback) {
+    if (!usuario) return fallback || '';
+    if (App.store && typeof App.store.allUsers === 'function') {
+      const found = App.store.allUsers().find((u) => u.user === usuario);
+      if (found && found.name) return found.name;
+    }
+    return fallback || usuario;
+  }
+
   function getDevActor(rec) {
     if (rec.implementador && rec.implementador.usuario) {
-      return { usuario: rec.implementador.usuario, nombre: rec.implementador.nombre || rec.implementador.usuario };
+      return {
+        usuario: rec.implementador.usuario,
+        nombre: canonicalUserName(rec.implementador.usuario, rec.implementador.nombre),
+      };
     }
     if (rec.autor && rec.autor.rol === 'desarrollador' && rec.autor.usuario) {
-      return { usuario: rec.autor.usuario, nombre: rec.autor.nombre || rec.autor.usuario };
+      return {
+        usuario: rec.autor.usuario,
+        nombre: canonicalUserName(rec.autor.usuario, rec.autor.nombre),
+      };
     }
     return null;
   }
@@ -52,7 +67,7 @@
   function getCommitteeActors(rec) {
     const map = {};
     const add = (u) => {
-      if (u && u.usuario) map[u.usuario] = u.nombre || u.usuario;
+      if (u && u.usuario) map[u.usuario] = canonicalUserName(u.usuario, u.nombre);
     };
     add(rec.asignado);
     add(rec.revisor);
@@ -60,7 +75,7 @@
     if (Array.isArray(rec.actividad)) {
       rec.actividad.forEach((a) => {
         if (a && a.rol === 'comite' && a.usuario) {
-          map[a.usuario] = a.nombre || a.usuario;
+          map[a.usuario] = canonicalUserName(a.usuario, a.nombre);
         }
       });
     }
