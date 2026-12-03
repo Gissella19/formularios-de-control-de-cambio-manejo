@@ -1,10 +1,10 @@
 /* =====================================================================
    dashboard.js — Dashboard / Reportes BI interactivo (estilo Power BI).
    Sin dependencias externas:
-     · 8 visualizaciones interactivas (2 circulares SVG, 4 barras,
-       1 columnas de evolución temporal y 1 matriz Prioridad x Riesgo).
-     · Tooltips flotantes al pasar el cursor sobre cualquier métrica.
-     · Cross-filtering en un clic sobre cualquier gráfico o leyenda.
+     · 8 visualizaciones interactivas con tooltips flotantes.
+     · Filtros multi-selección (checkboxes) + cross-filtering en 1 clic.
+     · Normalización real contra Supabase (Baja/Bajo, múltiples devs por
+       ticket incluyendo autor + implementador, nombres canónicos).
      · Banner discreto de estado de filtros con totales y % del universo.
      · Tabla gerencial auditable con paginación configurable.
    ===================================================================== */
@@ -21,7 +21,46 @@
   let devNameToUser = {};
   let comNameToUser = {};
 
-  /* ---------- Extractores de negocio ---------- */
+  /* Estado de filtros multi-selección (arrays vacíos = todos) */
+  const msState = {
+    dev: [],
+    comite: [],
+    clase: [],
+    tipo: [],
+    situacion: [],
+    prioridad: [],
+    riesgo: [],
+    ambiente: [],
+  };
+
+  const MS_LABELS = {
+    dev: { def: 'Todos los desarrolladores', container: 'dashFilterDev', details: 'ms-dev', title: 'Desarrollador' },
+    comite: { def: 'Todo el comité', container: 'dashFilterComite', details: 'ms-comite', title: 'Comité CCB' },
+    clase: { def: 'Todas las clases', container: 'dashFilterClase', details: 'ms-clase', title: 'Clase' },
+    tipo: { def: 'Todos los tipos', container: 'dashFilterTipo', details: 'ms-tipo', title: 'Tipo' },
+    situacion: { def: 'Todos los estados', container: 'dashFilterSituacion', details: 'ms-situacion', title: 'Situación' },
+    prioridad: { def: 'Todas las prioridades', container: 'dashFilterPrioridad', details: 'ms-prioridad', title: 'Prioridad' },
+    riesgo: { def: 'Todos los riesgos', container: 'dashFilterRiesgo', details: 'ms-riesgo', title: 'Riesgo' },
+    ambiente: { def: 'Todos los ambientes', container: 'dashFilterAmbiente', details: 'ms-ambiente', title: 'Ambiente' },
+  };
+  let msOptionLabels = {};
+
+  /* ---------- Extractores reales y normalizados ---------- */
+  function canonicalUserName(usuario, fallback) {
+    if (!usuario) return fallback || '';
+    if (App.store && typeof App.store.allUsers === 'function') {
+      const found = App.store.allUsers().find((u) => u.user === usuario);
+      if (found && found.name) return found.name;
+    }
+    return fallback || usuario;
+  }
+
+  function isDevUser(usuario) {
+    if (!usuario || !App.store || typeof App.store.allUsers !== 'function') return false;
+    const found = App.store.allUsers().find((u) => u.user === usuario);
+    return !!found && found.role === 'desarrollador';
+  }
+
   function getClase(rec) {
     const c = W().claseOf(rec);
     if (!c) return 'Sin clasificar';
@@ -39,29 +78,31 @@
     return 'proceso';
   }
 
-  function canonicalUserName(usuario, fallback) {
-    if (!usuario) return fallback || '';
-    if (App.store && typeof App.store.allUsers === 'function') {
-      const found = App.store.allUsers().find((u) => u.user === usuario);
-      if (found && found.name) return found.name;
+  /* Devuelve TODOS los desarrolladores involucrados (implementador + autor desarrollador) */
+  function getDevActors(rec) {
+    const map = {};
+    const add = (u) => {
+      if (u && u.usuario && u.usuario !== 'publico') {
+        map[u.usuario] = canonicalUserName(u.usuario, u.nombre);
+      }
+    };
+    if (rec.implementador && rec.implementador.usuario) add(rec.implementador);
+    if (rec.autor && rec.autor.usuario && (rec.autor.rol === 'desarrollador' || isDevUser(rec.autor.usuario))) {
+      add(rec.autor);
     }
-    return fallback || usuario;
+    if (Array.isArray(rec.actividad)) {
+      rec.actividad.forEach((a) => {
+        if (a && a.rol === 'desarrollador' && a.usuario) {
+          map[a.usuario] = canonicalUserName(a.usuario, a.nombre);
+        }
+      });
+    }
+    return Object.keys(map).map((k) => ({ usuario: k, nombre: map[k] }));
   }
 
   function getDevActor(rec) {
-    if (rec.implementador && rec.implementador.usuario) {
-      return {
-        usuario: rec.implementador.usuario,
-        nombre: canonicalUserName(rec.implementador.usuario, rec.implementador.nombre),
-      };
-    }
-    if (rec.autor && rec.autor.rol === 'desarrollador' && rec.autor.usuario) {
-      return {
-        usuario: rec.autor.usuario,
-        nombre: canonicalUserName(rec.autor.usuario, rec.autor.nombre),
-      };
-    }
-    return null;
+    const list = getDevActors(rec);
+    return list.length ? list[0] : null;
   }
 
   function getCommitteeActors(rec) {
@@ -82,8 +123,17 @@
     return Object.keys(map).map((k) => ({ usuario: k, nombre: map[k] }));
   }
 
-  const getRiesgo = (rec) => (rec.datos && rec.datos.riesgo ? String(rec.datos.riesgo) : '');
-  const getAmbiente = (rec) => (rec.datos && rec.datos.ambiente ? String(rec.datos.ambiente) : '');
+  /* Normaliza Baja/Bajo, Media/Medio, Alta/Alto */
+  function getRiesgo(rec) {
+    const raw = (rec.datos && rec.datos.riesgo ? String(rec.datos.riesgo) : '').trim().toLowerCase();
+    if (!raw) return '';
+    if (raw.startsWith('alt')) return 'Alto';
+    if (raw.startsWith('med')) return 'Medio';
+    if (raw.startsWith('baj')) return 'Bajo';
+    return rec.datos.riesgo;
+  }
+
+  const getAmbiente = (rec) => (rec.datos && rec.datos.ambiente ? String(rec.datos.ambiente).trim() : '');
 
   function dateOnly(iso) {
     if (!iso) return '';
@@ -96,62 +146,110 @@
     return (Number.isInteger(raw) ? raw.toFixed(0) : raw.toFixed(1)) + '%';
   }
 
-  /* ---------- Poblado dinámico de selectores de filtro ---------- */
+  /* ---------- Render de Filtros Multi-Selección ---------- */
+  function renderMultiSelect(key, options) {
+    const cfg = MS_LABELS[key];
+    const panel = $(cfg.container);
+    const det = $(cfg.details);
+    if (!panel || !det) return;
+
+    msOptionLabels[key] = {};
+    options.forEach((o) => { msOptionLabels[key][o.value] = o.label; });
+
+    const validSet = new Set(options.map((o) => o.value));
+    msState[key] = msState[key].filter((v) => validSet.has(v));
+    const sel = msState[key];
+
+    panel.innerHTML = options
+      .map((o) => {
+        const checked = sel.indexOf(o.value) >= 0;
+        return (
+          '<label class="dash-ms-opt' + (checked ? ' is-checked' : '') + '">' +
+            '<input type="checkbox" data-ms-key="' + App.esc(key) + '" value="' + App.esc(o.value) + '"' + (checked ? ' checked' : '') + ' />' +
+            '<span>' + App.esc(o.label) + '</span>' +
+          '</label>'
+        );
+      })
+      .join('');
+
+    const sum = det.querySelector('summary');
+    if (sum) {
+      if (sel.length === 0) {
+        sum.textContent = cfg.def;
+        det.classList.remove('has-selection');
+      } else if (sel.length === 1) {
+        sum.textContent = msOptionLabels[key][sel[0]] || sel[0];
+        det.classList.add('has-selection');
+      } else {
+        sum.textContent = sel.length + ' seleccionados';
+        det.classList.add('has-selection');
+      }
+    }
+  }
+
   function populateSelects(list) {
     devNameToUser = {};
     comNameToUser = {};
 
-    const devSel = $('dashFilterDev');
-    if (devSel) {
-      const cur = devSel.value || 'todos';
-      const devMap = {};
-      if (App.store && typeof App.store.developers === 'function') {
-        App.store.developers().forEach((d) => { devMap[d.usuario] = d.nombre; });
-      }
-      list.forEach((r) => {
-        const d = getDevActor(r);
-        if (d) devMap[d.usuario] = d.nombre;
-      });
-      Object.keys(devMap).forEach((u) => { devNameToUser[devMap[u]] = u; });
-      const keys = Object.keys(devMap).sort((a, b) => devMap[a].localeCompare(devMap[b]));
-      devSel.innerHTML =
-        '<option value="todos">Todos los desarrolladores</option>' +
-        '<option value="sin">Sin desarrollador asignado</option>' +
-        keys.map((k) => '<option value="' + App.esc(k) + '">' + App.esc(devMap[k]) + '</option>').join('');
-      if (cur === 'todos' || cur === 'sin' || devMap[cur]) devSel.value = cur;
-      else devSel.value = 'todos';
+    const devMap = {};
+    if (App.store && typeof App.store.developers === 'function') {
+      App.store.developers().forEach((d) => { devMap[d.usuario] = d.nombre; });
     }
+    list.forEach((r) => {
+      getDevActors(r).forEach((d) => { devMap[d.usuario] = d.nombre; });
+    });
+    Object.keys(devMap).forEach((u) => { devNameToUser[devMap[u]] = u; });
+    const devOpts = [{ value: 'sin', label: 'Sin desarrollador asignado' }].concat(
+      Object.keys(devMap)
+        .sort((a, b) => devMap[a].localeCompare(devMap[b]))
+        .map((k) => ({ value: k, label: devMap[k] }))
+    );
+    renderMultiSelect('dev', devOpts);
 
-    const comSel = $('dashFilterComite');
-    if (comSel) {
-      const cur = comSel.value || 'todos';
-      const comMap = {};
-      if (App.store && typeof App.store.committeeMembers === 'function') {
-        App.store.committeeMembers().forEach((c) => { comMap[c.usuario] = c.nombre; });
-      }
-      list.forEach((r) => {
-        getCommitteeActors(r).forEach((c) => { comMap[c.usuario] = c.nombre; });
-      });
-      Object.keys(comMap).forEach((u) => { comNameToUser[comMap[u]] = u; });
-      const keys = Object.keys(comMap).sort((a, b) => comMap[a].localeCompare(comMap[b]));
-      comSel.innerHTML =
-        '<option value="todos">Todo el comité</option>' +
-        '<option value="sin">Sin intervención del comité</option>' +
-        keys.map((k) => '<option value="' + App.esc(k) + '">' + App.esc(comMap[k]) + '</option>').join('');
-      if (cur === 'todos' || cur === 'sin' || comMap[cur]) comSel.value = cur;
-      else comSel.value = 'todos';
+    const comMap = {};
+    if (App.store && typeof App.store.committeeMembers === 'function') {
+      App.store.committeeMembers().forEach((c) => { comMap[c.usuario] = c.nombre; });
     }
+    list.forEach((r) => {
+      getCommitteeActors(r).forEach((c) => { comMap[c.usuario] = c.nombre; });
+    });
+    Object.keys(comMap).forEach((u) => { comNameToUser[comMap[u]] = u; });
+    const comOpts = [{ value: 'sin', label: 'Sin intervención del comité' }].concat(
+      Object.keys(comMap)
+        .sort((a, b) => comMap[a].localeCompare(comMap[b]))
+        .map((k) => ({ value: k, label: comMap[k] }))
+    );
+    renderMultiSelect('comite', comOpts);
 
-    const ambSel = $('dashFilterAmbiente');
-    if (ambSel) {
-      const cur = ambSel.value || 'todos';
-      const ambs = Array.from(new Set(list.map(getAmbiente).filter(Boolean))).sort();
-      ambSel.innerHTML =
-        '<option value="todos">Todos los ambientes</option>' +
-        ambs.map((a) => '<option value="' + App.esc(a) + '">' + App.esc(a) + '</option>').join('');
-      if (cur === 'todos' || ambs.indexOf(cur) >= 0) ambSel.value = cur;
-      else ambSel.value = 'todos';
-    }
+    renderMultiSelect('clase', [
+      { value: 'Normal', label: 'Normal' },
+      { value: 'Estándar', label: 'Estándar' },
+      { value: 'Emergencia', label: 'Emergencia' },
+      { value: 'Sin clasificar', label: 'Sin clasificar' },
+    ]);
+    renderMultiSelect('tipo', [
+      { value: 'tecnica', label: 'Técnica (CR)' },
+      { value: 'usuario', label: 'Usuario (RFC)' },
+    ]);
+    renderMultiSelect('situacion', [
+      { value: 'finalizado', label: 'Finalizados (Implementada)' },
+      { value: 'proceso', label: 'En proceso / Sin finalizar' },
+      { value: 'rechazado', label: 'Rechazados' },
+    ]);
+    renderMultiSelect('prioridad', [
+      { value: 'Crítica', label: 'Crítica' },
+      { value: 'Alta', label: 'Alta' },
+      { value: 'Media', label: 'Media' },
+      { value: 'Baja', label: 'Baja' },
+    ]);
+    renderMultiSelect('riesgo', [
+      { value: 'Alto', label: 'Alto' },
+      { value: 'Medio', label: 'Medio' },
+      { value: 'Bajo', label: 'Bajo' },
+    ]);
+
+    const ambs = Array.from(new Set(list.map(getAmbiente).filter(Boolean))).sort();
+    renderMultiSelect('ambiente', ambs.map((a) => ({ value: a, label: a })));
   }
 
   /* ---------- Lectura y aplicación de filtros ---------- */
@@ -167,14 +265,14 @@
     const val = (id, def) => ($(id) ? $(id).value : def);
     return {
       query: val('dashSearch', ''),
-      dev: val('dashFilterDev', 'todos'),
-      comite: val('dashFilterComite', 'todos'),
-      clase: val('dashFilterClase', 'todos'),
-      tipo: val('dashFilterTipo', 'todos'),
-      situacion: val('dashFilterSituacion', 'todos'),
-      prioridad: val('dashFilterPrioridad', 'todos'),
-      riesgo: val('dashFilterRiesgo', 'todos'),
-      ambiente: val('dashFilterAmbiente', 'todos'),
+      dev: msState.dev.slice(),
+      comite: msState.comite.slice(),
+      clase: msState.clase.slice(),
+      tipo: msState.tipo.slice(),
+      situacion: msState.situacion.slice(),
+      prioridad: msState.prioridad.slice(),
+      riesgo: msState.riesgo.slice(),
+      ambiente: msState.ambiente.slice(),
       from: val('dashDateFrom', ''),
       to: val('dashDateTo', ''),
     };
@@ -185,7 +283,7 @@
     return list.filter((r) => {
       if (tokens.length) {
         const sol = App.History && App.History.getSolicitante ? App.History.getSolicitante(r) : '';
-        const dev = getDevActor(r);
+        const devs = getDevActors(r).map((d) => d.nombre).join(' ');
         const corpus = normTxt([
           r.id,
           r.titulo,
@@ -194,35 +292,28 @@
           r.prioridad,
           sol,
           r.autor && r.autor.nombre,
-          dev && dev.nombre,
+          devs,
           getRiesgo(r),
           getAmbiente(r),
         ].join(' '));
         if (!tokens.every((t) => corpus.includes(t))) return false;
       }
-      if (f.dev && f.dev !== 'todos') {
-        const d = getDevActor(r);
-        if (f.dev === 'sin') {
-          if (r.implementador && r.implementador.usuario) return false;
-          if (d) return false;
-        } else if (!d || d.usuario !== f.dev) {
-          return false;
-        }
+      if (f.dev.length) {
+        const devs = getDevActors(r);
+        const ok = f.dev.some((sel) => (sel === 'sin' ? devs.length === 0 : devs.some((d) => d.usuario === sel)));
+        if (!ok) return false;
       }
-      if (f.comite && f.comite !== 'todos') {
+      if (f.comite.length) {
         const actors = getCommitteeActors(r);
-        if (f.comite === 'sin') {
-          if (actors.length > 0) return false;
-        } else if (!actors.some((c) => c.usuario === f.comite)) {
-          return false;
-        }
+        const ok = f.comite.some((sel) => (sel === 'sin' ? actors.length === 0 : actors.some((c) => c.usuario === sel)));
+        if (!ok) return false;
       }
-      if (f.clase !== 'todos' && getClase(r) !== f.clase) return false;
-      if (f.tipo !== 'todos' && r.tipo !== f.tipo) return false;
-      if (f.situacion !== 'todos' && getSituation(r) !== f.situacion) return false;
-      if (f.prioridad && f.prioridad !== 'todos' && (r.prioridad || 'Media') !== f.prioridad) return false;
-      if (f.riesgo && f.riesgo !== 'todos' && getRiesgo(r) !== f.riesgo) return false;
-      if (f.ambiente && f.ambiente !== 'todos' && getAmbiente(r) !== f.ambiente) return false;
+      if (f.clase.length && f.clase.indexOf(getClase(r)) < 0) return false;
+      if (f.tipo.length && f.tipo.indexOf(r.tipo) < 0) return false;
+      if (f.situacion.length && f.situacion.indexOf(getSituation(r)) < 0) return false;
+      if (f.prioridad.length && f.prioridad.indexOf(r.prioridad || 'Media') < 0) return false;
+      if (f.riesgo.length && f.riesgo.indexOf(getRiesgo(r)) < 0) return false;
+      if (f.ambiente.length && f.ambiente.indexOf(getAmbiente(r)) < 0) return false;
 
       const d = dateOnly(r.creada);
       if (f.from && d && d < f.from) return false;
@@ -285,9 +376,12 @@
         if (Object.prototype.hasOwnProperty.call(bySemver, vt)) bySemver[vt] += 1;
       }
 
-      const dev = getDevActor(r);
-      const devLabel = dev ? dev.nombre : 'Sin asignar';
-      byDev[devLabel] = (byDev[devLabel] || 0) + 1;
+      const devs = getDevActors(r);
+      if (devs.length === 0) {
+        byDev['Sin asignar'] = (byDev['Sin asignar'] || 0) + 1;
+      } else {
+        devs.forEach((d) => { byDev[d.nombre] = (byDev[d.nombre] || 0) + 1; });
+      }
 
       const coms = getCommitteeActors(r);
       if (coms.length === 0) {
@@ -317,30 +411,19 @@
     };
   }
 
-  /* ---------- Banner discreto de estado de filtros (estilo Power BI) ---------- */
-  function selectedLabel(id) {
-    const el = $(id);
-    if (!el || !el.options || el.selectedIndex < 0) return '';
-    return el.options[el.selectedIndex].textContent.trim();
-  }
-
+  /* ---------- Banner discreto de estado de filtros ---------- */
   function renderFilterStatus(all, filtered, filters, m) {
     const box = $('dashFilterStatus');
     if (!box) return;
 
     const parts = [];
     if (filters.query && filters.query.trim()) parts.push('Búsqueda: «' + filters.query.trim() + '»');
-    if (filters.dev !== 'todos') parts.push('Desarrollador: ' + selectedLabel('dashFilterDev'));
-    if (filters.comite !== 'todos') parts.push('Comité CCB: ' + selectedLabel('dashFilterComite'));
-    if (filters.clase !== 'todos') parts.push('Clase: ' + filters.clase);
-    if (filters.tipo !== 'todos') parts.push('Tipo: ' + (filters.tipo === 'tecnica' ? 'Técnica (CR)' : 'Usuario (RFC)'));
-    if (filters.situacion !== 'todos') {
-      const sitLbl = filters.situacion === 'finalizado' ? 'Finalizados' : filters.situacion === 'rechazado' ? 'Rechazados' : 'En proceso';
-      parts.push('Situación: ' + sitLbl);
-    }
-    if (filters.prioridad !== 'todos') parts.push('Prioridad: ' + filters.prioridad);
-    if (filters.riesgo !== 'todos') parts.push('Riesgo: ' + filters.riesgo);
-    if (filters.ambiente !== 'todos') parts.push('Ambiente: ' + filters.ambiente);
+    Object.keys(MS_LABELS).forEach((k) => {
+      if (filters[k] && filters[k].length) {
+        const names = filters[k].map((v) => (msOptionLabels[k] && msOptionLabels[k][v]) || v).join(', ');
+        parts.push(MS_LABELS[k].title + ': ' + names);
+      }
+    });
     if (filters.from && filters.to && filters.from === filters.to) parts.push('Fecha: ' + filters.from);
     else {
       if (filters.from) parts.push('Desde: ' + filters.from);
@@ -463,7 +546,7 @@
     );
   }
 
-  /* ---------- Render de Gráfico de Columnas Verticales (Evolución Temporal) ---------- */
+  /* ---------- Render de Gráfico de Columnas Verticales ---------- */
   function renderColumnsHTML(byDate, total, activeDate) {
     const days = Object.keys(byDate).sort();
     if (!days.length) {
@@ -514,7 +597,7 @@
             const bg = v > 0
               ? (r === 'Alto' ? 'rgba(220,38,38,' + alpha + ')' : r === 'Medio' ? 'rgba(217,119,6,' + alpha + ')' : 'rgba(22,163,74,' + alpha + ')')
               : 'transparent';
-            const isAct = filters.prioridad === p && filters.riesgo === r;
+            const isAct = filters.prioridad.indexOf(p) >= 0 && filters.riesgo.indexOf(r) >= 0;
             return (
               '<td class="dash-mx-cell is-clickable' + (isAct ? ' is-active' : '') + '" style="background:' + bg + ';" ' +
               'data-f-key="matriz" data-f-val="' + App.esc(p + '|' + r) + '" ' +
@@ -627,24 +710,21 @@
     }
   }
 
-  /* ---------- Cross-filtering al hacer clic en cualquier gráfico ---------- */
-  function toggleSelectFilter(selectId, value) {
-    const el = $(selectId);
-    if (!el) return;
-    el.value = el.value === value ? 'todos' : value;
+  /* ---------- Cross-filtering multi-selección al hacer clic en gráficos ---------- */
+  function toggleMsValue(key, value) {
+    if (!msState[key]) return;
+    const idx = msState[key].indexOf(value);
+    if (idx >= 0) msState[key].splice(idx, 1);
+    else msState[key].push(value);
     currentPage = 1;
     updateView();
   }
 
   function handleChartFilterClick(key, val) {
     if (!key) return;
-    if (key === 'clase') toggleSelectFilter('dashFilterClase', val);
-    else if (key === 'situacion') toggleSelectFilter('dashFilterSituacion', val);
-    else if (key === 'prioridad') toggleSelectFilter('dashFilterPrioridad', val);
-    else if (key === 'riesgo') toggleSelectFilter('dashFilterRiesgo', val);
-    else if (key === 'dev') toggleSelectFilter('dashFilterDev', val);
-    else if (key === 'comite') toggleSelectFilter('dashFilterComite', val);
-    else if (key === 'estado') {
+    if (msState[key]) {
+      toggleMsValue(key, val);
+    } else if (key === 'estado') {
       const s = $('dashSearch');
       if (s) {
         s.value = s.value.trim().toLowerCase() === val.toLowerCase() ? '' : val;
@@ -662,15 +742,14 @@
       }
     } else if (key === 'matriz') {
       const parts = String(val).split('|');
-      const pEl = $('dashFilterPrioridad');
-      const rEl = $('dashFilterRiesgo');
-      if (pEl && rEl && parts.length === 2) {
-        if (pEl.value === parts[0] && rEl.value === parts[1]) {
-          pEl.value = 'todos';
-          rEl.value = 'todos';
+      if (parts.length === 2) {
+        const hasBoth = msState.prioridad.indexOf(parts[0]) >= 0 && msState.riesgo.indexOf(parts[1]) >= 0;
+        if (hasBoth) {
+          msState.prioridad = msState.prioridad.filter((x) => x !== parts[0]);
+          msState.riesgo = msState.riesgo.filter((x) => x !== parts[1]);
         } else {
-          pEl.value = parts[0];
-          rEl.value = parts[1];
+          if (msState.prioridad.indexOf(parts[0]) < 0) msState.prioridad.push(parts[0]);
+          if (msState.riesgo.indexOf(parts[1]) < 0) msState.riesgo.push(parts[1]);
         }
         currentPage = 1;
         updateView();
@@ -698,41 +777,36 @@
     renderFilterStatus(all, filtered, filters, m);
     if ($('dashKpis')) $('dashKpis').innerHTML = renderKPIs(m);
 
-    // 1. Pastel: Clases de cambio
     if ($('dashPieClase')) {
       const segsClase = [
-        { label: 'Normal', value: m.byClase.Normal, color: '#2563eb', filterValue: 'Normal', active: filters.clase === 'Normal' },
-        { label: 'Estándar', value: m.byClase['Estándar'], color: '#0d9488', filterValue: 'Estándar', active: filters.clase === 'Estándar' },
-        { label: 'Emergencia', value: m.byClase.Emergencia, color: '#dc2626', filterValue: 'Emergencia', active: filters.clase === 'Emergencia' },
+        { label: 'Normal', value: m.byClase.Normal, color: '#2563eb', filterValue: 'Normal', active: filters.clase.indexOf('Normal') >= 0 },
+        { label: 'Estándar', value: m.byClase['Estándar'], color: '#0d9488', filterValue: 'Estándar', active: filters.clase.indexOf('Estándar') >= 0 },
+        { label: 'Emergencia', value: m.byClase.Emergencia, color: '#dc2626', filterValue: 'Emergencia', active: filters.clase.indexOf('Emergencia') >= 0 },
       ];
       if (m.byClase['Sin clasificar'] > 0) {
-        segsClase.push({ label: 'Sin clasificar', value: m.byClase['Sin clasificar'], color: '#94a3b8' });
+        segsClase.push({ label: 'Sin clasificar', value: m.byClase['Sin clasificar'], color: '#94a3b8', filterValue: 'Sin clasificar', active: filters.clase.indexOf('Sin clasificar') >= 0 });
       }
       $('dashPieClase').innerHTML = renderPieSVG(segsClase, m.total, 'Total cambios', 'clase');
     }
 
-    // 2. Pastel: Situación de cierre (muestra Finalizados / tasa real en el centro)
     if ($('dashPieEstado')) {
       const segsSit = [
-        { label: 'Finalizados (Implementada)', value: m.bySituation.finalizado, color: '#16a34a', filterValue: 'finalizado', active: filters.situacion === 'finalizado' },
-        { label: 'En proceso / Sin finalizar', value: m.bySituation.proceso, color: '#d97706', filterValue: 'proceso', active: filters.situacion === 'proceso' },
-        { label: 'Rechazados', value: m.bySituation.rechazado, color: '#dc2626', filterValue: 'rechazado', active: filters.situacion === 'rechazado' },
+        { label: 'Finalizados (Implementada)', value: m.bySituation.finalizado, color: '#16a34a', filterValue: 'finalizado', active: filters.situacion.indexOf('finalizado') >= 0 },
+        { label: 'En proceso / Sin finalizar', value: m.bySituation.proceso, color: '#d97706', filterValue: 'proceso', active: filters.situacion.indexOf('proceso') >= 0 },
+        { label: 'Rechazados', value: m.bySituation.rechazado, color: '#dc2626', filterValue: 'rechazado', active: filters.situacion.indexOf('rechazado') >= 0 },
       ];
       $('dashPieEstado').innerHTML = renderPieSVG(segsSit, m.bySituation.finalizado, 'Finalizados', 'situacion');
     }
 
-    // 3. Columnas: Evolución temporal por fecha
     if ($('dashColTimeline')) {
       const activeDay = filters.from && filters.from === filters.to ? filters.from : '';
       $('dashColTimeline').innerHTML = renderColumnsHTML(m.byDate, m.total, activeDay);
     }
 
-    // 4. Matriz operativa: Prioridad x Riesgo
     if ($('dashMatrixPrioRiesgo')) {
       $('dashMatrixPrioRiesgo').innerHTML = renderMatrixHTML(m.matrixPrioRiesgo, m.total, filters);
     }
 
-    // 5. Barras: Estados del flujo
     if ($('dashBarEstados')) {
       const stateColors = {
         Recibida: '#64748b',
@@ -754,16 +828,15 @@
       $('dashBarEstados').innerHTML = renderBarsHTML(barStates, m.total, 'estado');
     }
 
-    // 6. Barras: Prioridad + Riesgo + Versionamiento Semántico
     if ($('dashBarPrioridad')) {
       const barPrio = [
-        { label: 'Crítica', value: m.byPrioridad['Crítica'], color: '#b91c1c', filterValue: 'Crítica', active: filters.prioridad === 'Crítica' },
-        { label: 'Alta', value: m.byPrioridad.Alta, color: '#ea580c', filterValue: 'Alta', active: filters.prioridad === 'Alta' },
-        { label: 'Media', value: m.byPrioridad.Media, color: '#d97706', filterValue: 'Media', active: filters.prioridad === 'Media' },
-        { label: 'Baja', value: m.byPrioridad.Baja, color: '#16a34a', filterValue: 'Baja', active: filters.prioridad === 'Baja' },
+        { label: 'Crítica', value: m.byPrioridad['Crítica'], color: '#b91c1c', filterValue: 'Crítica', active: filters.prioridad.indexOf('Crítica') >= 0 },
+        { label: 'Alta', value: m.byPrioridad.Alta, color: '#ea580c', filterValue: 'Alta', active: filters.prioridad.indexOf('Alta') >= 0 },
+        { label: 'Media', value: m.byPrioridad.Media, color: '#d97706', filterValue: 'Media', active: filters.prioridad.indexOf('Media') >= 0 },
+        { label: 'Baja', value: m.byPrioridad.Baja, color: '#16a34a', filterValue: 'Baja', active: filters.prioridad.indexOf('Baja') >= 0 },
       ];
       const riskPill = (lbl, val) =>
-        '<button type="button" class="dash-semver-pill is-clickable' + (filters.riesgo === lbl ? ' is-active' : '') + '" ' +
+        '<button type="button" class="dash-semver-pill is-clickable' + (filters.riesgo.indexOf(lbl) >= 0 ? ' is-active' : '') + '" ' +
         'data-f-key="riesgo" data-f-val="' + lbl + '" ' +
         'data-tip-title="Riesgo ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.total) + '" data-tip-total="' + m.total + '">' +
         lbl + ': <b>' + val + '</b></button>';
@@ -783,7 +856,6 @@
       $('dashBarPrioridad').innerHTML = renderBarsHTML(barPrio, m.total, 'prioridad') + extraHtml;
     }
 
-    // 7. Barras: Carga por Desarrollador
     if ($('dashBarDevs')) {
       const devItems = Object.keys(m.byDev)
         .sort((a, b) => m.byDev[b] - m.byDev[a])
@@ -794,13 +866,12 @@
             value: m.byDev[k],
             color: k === 'Sin asignar' ? '#94a3b8' : '#2563eb',
             filterValue: fVal,
-            active: fVal !== null && filters.dev === fVal,
+            active: fVal !== null && filters.dev.indexOf(fVal) >= 0,
           };
         });
       $('dashBarDevs').innerHTML = renderBarsHTML(devItems, m.total, 'dev');
     }
 
-    // 8. Barras: Gestión por Miembro del Comité CCB
     if ($('dashBarComite')) {
       const comItems = Object.keys(m.byComite)
         .sort((a, b) => m.byComite[b] - m.byComite[a])
@@ -811,7 +882,7 @@
             value: m.byComite[k],
             color: k === 'Sin intervención' ? '#94a3b8' : '#7c3aed',
             filterValue: fVal,
-            active: fVal !== null && filters.comite === fVal,
+            active: fVal !== null && filters.comite.indexOf(fVal) >= 0,
           };
         });
       $('dashBarComite').innerHTML = renderBarsHTML(comItems, m.total, 'comite');
@@ -826,12 +897,8 @@
   }
 
   function resetFilters() {
-    [
-      'dashFilterDev', 'dashFilterComite', 'dashFilterClase', 'dashFilterTipo',
-      'dashFilterSituacion', 'dashFilterPrioridad', 'dashFilterRiesgo', 'dashFilterAmbiente',
-    ].forEach((id) => {
-      if ($(id)) $(id).value = 'todos';
-    });
+    Object.keys(msState).forEach((k) => { msState[k] = []; });
+    document.querySelectorAll('.dash-ms[open]').forEach((d) => d.removeAttribute('open'));
     if ($('dashSearch')) $('dashSearch').value = '';
     if ($('dashDateFrom')) $('dashDateFrom').value = '';
     if ($('dashDateTo')) $('dashDateTo').value = '';
@@ -855,7 +922,7 @@
       tip.innerHTML =
         '<div class="dt-title">' + App.esc(title) + '</div>' +
         '<div class="dt-val">Total: <b>' + App.esc(val) + '</b> de ' + App.esc(tot) + ' <span class="dt-pct">(' + App.esc(pct) + ')</span></div>' +
-        (clickable ? '<div class="dt-hint">Clic para filtrar</div>' : '');
+        (clickable ? '<div class="dt-hint">Clic para agregar/quitar filtro</div>' : '');
       tip.hidden = false;
       const pad = 14;
       const tw = tip.offsetWidth || 180;
@@ -883,15 +950,33 @@
   function init() {
     const onFilterChange = () => { currentPage = 1; updateView(); };
     if ($('dashSearch')) $('dashSearch').addEventListener('input', onFilterChange);
-    const ids = [
-      'dashFilterDev', 'dashFilterComite', 'dashFilterClase', 'dashFilterTipo',
-      'dashFilterSituacion', 'dashFilterPrioridad', 'dashFilterRiesgo', 'dashFilterAmbiente',
-      'dashDateFrom', 'dashDateTo',
-    ];
-    ids.forEach((id) => {
-      const el = $(id);
-      if (el) el.addEventListener('change', onFilterChange);
+    if ($('dashDateFrom')) $('dashDateFrom').addEventListener('change', onFilterChange);
+    if ($('dashDateTo')) $('dashDateTo').addEventListener('change', onFilterChange);
+
+    // Eventos de filtros multi-selección
+    const dashView = $('view-dash');
+    if (dashView) {
+      dashView.addEventListener('change', (e) => {
+        const cb = e.target.closest('input[type="checkbox"][data-ms-key]');
+        if (!cb) return;
+        const key = cb.getAttribute('data-ms-key');
+        const val = cb.value;
+        if (cb.checked) {
+          if (msState[key].indexOf(val) < 0) msState[key].push(val);
+        } else {
+          msState[key] = msState[key].filter((x) => x !== val);
+        }
+        currentPage = 1;
+        updateView();
+      });
+    }
+    // Cerrar desplegables multi-selección al hacer clic fuera
+    document.addEventListener('click', (e) => {
+      document.querySelectorAll('.dash-ms[open]').forEach((det) => {
+        if (!det.contains(e.target)) det.removeAttribute('open');
+      });
     });
+
     if ($('btnDashReset')) $('btnDashReset').addEventListener('click', resetFilters);
     if ($('btnDashBack')) $('btnDashBack').addEventListener('click', () => App.openHistory());
     if ($('btnDashPrint')) $('btnDashPrint').addEventListener('click', () => window.print());
@@ -937,6 +1022,7 @@
     getClase,
     getSituation,
     getDevActor,
+    getDevActors,
     getCommitteeActors,
   };
 })();

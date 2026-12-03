@@ -50,6 +50,11 @@
   App.openDashboard = function () {
     if (App.Dashboard) App.Dashboard.render(App.user);
     App.show('dash');
+    if (App.store.sync) {
+      App.store.sync().then((ok) => {
+        if (ok && App.user && App.view === 'dash' && App.Dashboard) App.Dashboard.render(App.user);
+      });
+    }
   };
 
   App.openAdmin = function () {
