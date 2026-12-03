@@ -336,11 +336,15 @@
       { value: 'Media', label: 'Media' },
       { value: 'Baja', label: 'Baja' },
     ]);
-    renderMultiSelect('riesgo', [
+    const riesgoOpts = [
       { value: 'Alto', label: 'Alto' },
       { value: 'Medio', label: 'Medio' },
       { value: 'Bajo', label: 'Bajo' },
-    ]);
+    ];
+    if (list.some((r) => !getRiesgo(r))) {
+      riesgoOpts.push({ value: 'Sin definir', label: 'Sin definir' });
+    }
+    renderMultiSelect('riesgo', riesgoOpts);
 
     const ambs = Array.from(new Set(list.map(getAmbiente).filter(Boolean))).sort();
     renderMultiSelect('ambiente', ambs.map((a) => ({ value: a, label: a })));
@@ -653,10 +657,11 @@
     if (filters.auditoria && filters.auditoria.length) {
       parts.push('Auditoría: ' + filters.auditoria.map((k) => AUDIT_LABELS[k] || k).join(', '));
     }
-    if (filters.from && filters.to && filters.from === filters.to) parts.push('Fecha: ' + filters.from);
+    const dModeLbl = timelineMode === 'impl' ? 'Impl.' : 'Creación';
+    if (filters.from && filters.to && filters.from === filters.to) parts.push('Fecha (' + dModeLbl + '): ' + filters.from);
     else {
-      if (filters.from) parts.push('Desde: ' + filters.from);
-      if (filters.to) parts.push('Hasta: ' + filters.to);
+      if (filters.from) parts.push('Desde (' + dModeLbl + '): ' + filters.from);
+      if (filters.to) parts.push('Hasta (' + dModeLbl + '): ' + filters.to);
     }
 
     const totalAll = all.length;
@@ -863,15 +868,15 @@
       return '<p class="side-note" style="margin:6px 0">Sin eventos de auditoría en el rango actual.</p>';
     }
 
-    const W_SVG = 760;
-    const H_SVG = 218;
-    const padL = 36;
-    const padR = 36;
-    const padT = 18;
+    const W_SVG = 820;
+    const H_SVG = 224;
+    const padL = 38;
+    const padR = 178;
+    const padT = 20;
     const padB = 34;
     const plotW = W_SVG - padL - padR;
     const plotH = H_SVG - padT - padB;
-    const colW = days.length === 1 ? 76 : Math.min(56, Math.max(30, plotW / (days.length * 3.1)));
+    const colW = days.length === 1 ? 76 : Math.min(54, Math.max(30, plotW / (days.length * 3.2)));
     const xCenter = (i) => (days.length === 1 ? padL + plotW / 2 : padL + colW / 2 + (i / (days.length - 1)) * (plotW - colW));
 
     const gridTicks = [0, Math.round(maxDayTotal / 2), maxDayTotal].filter((v, i, a) => a.indexOf(v) === i);
@@ -947,7 +952,7 @@
     dayInfo.forEach((di, i) => {
       const cx = xCenter(i);
       const colTop = padT + plotH - (di.total / maxDayTotal) * plotH;
-      colsHtml += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, colTop - 5).toFixed(1) + '" text-anchor="middle" class="dash-svg-val">' + di.total + ' ev.</text>';
+      colsHtml += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, colTop - 5).toFixed(1) + '" text-anchor="middle" class="dash-svg-val">' + di.total + ' eventos</text>';
 
       di.ranked.forEach((e) => {
         const b = rectsByDay[i][e.key];
@@ -980,6 +985,28 @@
       xAxisHtml += '<text x="' + cx.toFixed(1) + '" y="' + (H_SVG - 10) + '" text-anchor="middle" class="dash-svg-axis">' + App.esc(di.label) + '</text>';
     });
 
+    // Etiquetas directas a la derecha de la última columna (ranking final visible en 3 segundos)
+    const lastIdx = dayInfo.length - 1;
+    const lastDay = dayInfo[lastIdx];
+    const lastRects = rectsByDay[lastIdx];
+    let rightLabelsHtml = '';
+    let prevLabelY = padT - 4;
+    lastDay.ranked.forEach((e) => {
+      const b = lastRects[e.key];
+      if (!b) return;
+      const midY = b.yTop + b.h / 2;
+      const ly = Math.max(prevLabelY + 14, midY + 3.5);
+      prevLabelY = ly;
+      const isAct = activeAudit.indexOf(e.key) >= 0;
+      rightLabelsHtml +=
+        '<line x1="' + (b.xR + 2).toFixed(1) + '" y1="' + midY.toFixed(1) + '" x2="' + (b.xR + 12).toFixed(1) + '" y2="' + (ly - 3).toFixed(1) + '" stroke="' + b.color + '" stroke-opacity="0.5" stroke-width="1.2" />' +
+        '<text x="' + (b.xR + 16).toFixed(1) + '" y="' + ly.toFixed(1) + '" class="dash-ribbon-side-lbl is-clickable' + (isAct ? ' is-active' : '') + '" fill="' + b.color + '" ' +
+        'data-f-key="auditoria" data-f-val="' + e.key + '" ' +
+        'data-tip-title="' + App.esc(e.label) + ' · ' + App.esc(lastDay.label) + '" data-tip-val="' + b.count + '" data-tip-pct="' + fmtPct(b.count, lastDay.total) + '" data-tip-total="' + lastDay.total + '">' +
+        '#' + b.rank + ' ' + App.esc(e.label) + ' (' + b.count + ')' +
+        '</text>';
+    });
+
     const legendHtml = AUDIT_SERIES
       .map((s) => {
         const cnt = seriesTotals[s.key] || 0;
@@ -993,7 +1020,7 @@
           'data-tip-extra="' + App.esc(extra) + '">' +
             '<span class="dash-dot" style="background:' + s.color + '"></span>' +
             '<span>' + App.esc(s.label) + '</span>' +
-            '<b>' + cnt + '</b>' +
+            '<b>' + cnt + ' ev. <small>(' + uniq + ' tkt)</small></b>' +
           '</span>'
         );
       })
@@ -1001,12 +1028,13 @@
 
     return (
       '<div class="dash-ribbon-wrap">' +
+        '<p class="dash-ribbon-sub">Acciones registradas en la bitácora por día (un mismo ticket genera varios eventos) · Ordenado de mayor (<b>#1 arriba</b>) a menor actividad.</p>' +
+        '<div class="dash-grp-legend">' + legendHtml + '</div>' +
         '<div class="dash-combo-scroll">' +
           '<svg class="dash-ribbon-svg" viewBox="0 0 ' + W_SVG + ' ' + H_SVG + '" role="img" aria-label="Gráfico de cintas de auditoría SCM por fecha">' +
-            gridHtml + ribbonsHtml + colsHtml + xAxisHtml +
+            gridHtml + ribbonsHtml + colsHtml + rightLabelsHtml + xAxisHtml +
           '</svg>' +
         '</div>' +
-        '<div class="dash-grp-legend">' + legendHtml + '</div>' +
       '</div>'
     );
   }
@@ -1529,7 +1557,7 @@
             const fAttrs = userKey
               ? ' data-f-key="fecha_dev" data-f-val="' + App.esc(d + '|' + userKey) + '"'
               : ' data-f-key="fecha" data-f-val="' + App.esc(d) + '"';
-            const idsPreview = ids.slice(0, 6).join(', ') + (ids.length > 6 ? ' (+' + (ids.length - 6) + ')' : '');
+            const idsPreview = 'Tickets: ' + ids.slice(0, 6).join(', ') + (ids.length > 6 ? ' (+' + (ids.length - 6) + ')' : '');
             return (
               '<div class="dash-grp-bar is-clickable' + (isBarAct ? ' is-active' : '') + '"' + fAttrs +
               ' data-tip-title="' + App.esc(name) + ' · ' + App.esc(shortDate) + ' (' + modeLbl + ')"' +
@@ -1855,11 +1883,6 @@
     }
 
     if ($('dashBarPrioridad')) {
-      const riskPill = (lbl, val) =>
-        '<button type="button" class="dash-semver-pill is-clickable' + (filters.riesgo.indexOf(lbl) >= 0 ? ' is-active' : '') + '" ' +
-        'data-f-key="riesgo" data-f-val="' + lbl + '" ' +
-        'data-tip-title="Riesgo ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.total) + '" data-tip-total="' + m.total + '">' +
-        lbl + ': <b>' + val + '</b></button>';
       const verPill = (lbl, val, dotColor) =>
         '<button type="button" class="dash-semver-pill is-clickable' + (filters.semver.indexOf(lbl) >= 0 ? ' is-active' : '') + '" ' +
         'data-f-key="semver" data-f-val="' + lbl + '" ' +
@@ -1873,12 +1896,6 @@
           verPill('Minor', m.bySemver.Minor, '#2563eb') +
           verPill('Patch', m.bySemver.Patch, '#dc2626') +
           verPill('Sin versión', m.bySemver['Sin versión'] || 0, '#cbd5e1') +
-        '</div>' +
-        '<div class="dash-semver-box" style="margin-top:6px; padding-top:6px;">' +
-          '<span class="dash-semver-title">Riesgo:</span>' +
-          riskPill('Alto', m.byRiesgo.Alto) +
-          riskPill('Medio', m.byRiesgo.Medio) +
-          riskPill('Bajo', m.byRiesgo.Bajo) +
         '</div>';
       $('dashBarPrioridad').innerHTML = renderPrioSemverStackedSVG(m.byPrioSemver, m.total, filters.prioridad, filters.semver) + extraHtml;
     }
@@ -1938,7 +1955,7 @@
       tip.innerHTML =
         '<div class="dt-title">' + App.esc(title) + '</div>' +
         '<div class="dt-val">Total: <b>' + App.esc(val) + '</b> de ' + App.esc(tot) + ' <span class="dt-pct">(' + App.esc(pct) + ')</span></div>' +
-        (extra ? '<div class="dt-extra">Tickets: ' + App.esc(extra) + '</div>' : '') +
+        (extra ? '<div class="dt-extra">' + App.esc(extra) + '</div>' : '') +
         (clickable ? '<div class="dt-hint">Clic para agregar/quitar filtro</div>' : '');
       tip.hidden = false;
       const pad = 14;
