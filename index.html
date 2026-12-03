@@ -341,15 +341,18 @@
             </button>
           </div>
 
+          <!-- Estado discreto de filtros activos (estilo Power BI) -->
+          <div class="dash-filter-status" id="dashFilterStatus" role="status" aria-live="polite"></div>
+
           <!-- Tarjetas KPI -->
           <div class="dash-kpis" id="dashKpis" aria-label="Indicadores clave de cambios"></div>
 
-          <!-- Gráficos (Pastel y Barras) -->
+          <!-- Gráficos (Pastel, Barras, Columnas y Matriz) -->
           <div class="dash-charts-grid" id="dashCharts">
             <div class="dash-chart-card">
               <div class="dash-chart-head">
                 <h3>Distribución por clase de cambio</h3>
-                <span class="dash-chart-tag">Gráfico circular</span>
+                <span class="dash-chart-tag">Circular · clic para filtrar</span>
               </div>
               <div id="dashPieClase" class="dash-chart-body"></div>
             </div>
@@ -357,15 +360,31 @@
             <div class="dash-chart-card">
               <div class="dash-chart-head">
                 <h3>Situación de cierre de cambios</h3>
-                <span class="dash-chart-tag">Gráfico circular</span>
+                <span class="dash-chart-tag">Circular · clic para filtrar</span>
               </div>
               <div id="dashPieEstado" class="dash-chart-body"></div>
             </div>
 
             <div class="dash-chart-card">
               <div class="dash-chart-head">
+                <h3>Evolución de solicitudes por fecha</h3>
+                <span class="dash-chart-tag">Columnas · clic para filtrar</span>
+              </div>
+              <div id="dashColTimeline" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
+                <h3>Matriz operativa: Prioridad × Riesgo</h3>
+                <span class="dash-chart-tag">Matriz · clic para filtrar</span>
+              </div>
+              <div id="dashMatrixPrioRiesgo" class="dash-chart-body"></div>
+            </div>
+
+            <div class="dash-chart-card">
+              <div class="dash-chart-head">
                 <h3>Cambios por estado del flujo</h3>
-                <span class="dash-chart-tag">Gráfico de barras</span>
+                <span class="dash-chart-tag">Barras · clic para filtrar</span>
               </div>
               <div id="dashBarEstados" class="dash-chart-body"></div>
             </div>
@@ -373,7 +392,7 @@
             <div class="dash-chart-card">
               <div class="dash-chart-head">
                 <h3>Prioridad, riesgo y versionamiento</h3>
-                <span class="dash-chart-tag">Gráfico de barras</span>
+                <span class="dash-chart-tag">Barras · clic para filtrar</span>
               </div>
               <div id="dashBarPrioridad" class="dash-chart-body"></div>
             </div>
@@ -381,7 +400,7 @@
             <div class="dash-chart-card">
               <div class="dash-chart-head">
                 <h3>Carga por desarrollador</h3>
-                <span class="dash-chart-tag">Gráfico de barras</span>
+                <span class="dash-chart-tag">Barras · clic para filtrar</span>
               </div>
               <div id="dashBarDevs" class="dash-chart-body"></div>
             </div>
@@ -389,11 +408,14 @@
             <div class="dash-chart-card">
               <div class="dash-chart-head">
                 <h3>Gestión por miembro del Comité CCB</h3>
-                <span class="dash-chart-tag">Gráfico de barras</span>
+                <span class="dash-chart-tag">Barras · clic para filtrar</span>
               </div>
               <div id="dashBarComite" class="dash-chart-body"></div>
             </div>
           </div>
+
+          <!-- Tooltip flotante interactivo para todos los gráficos -->
+          <div id="dashTooltip" class="dash-tooltip" role="tooltip" hidden></div>
 
           <!-- Tabla resumen gerencial -->
           <div class="dash-table-section" id="dashTableWrap">
@@ -419,6 +441,7 @@
                 <tbody id="dashRows"></tbody>
               </table>
             </div>
+            <div class="dash-pager" id="dashPager" hidden></div>
             <p class="lead" id="dashEmpty" hidden style="margin-top:12px;">
               No hay cambios que coincidan con los filtros seleccionados.
             </p>
