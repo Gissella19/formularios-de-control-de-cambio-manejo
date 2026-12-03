@@ -382,9 +382,11 @@
     const byRiesgo = { Alto: 0, Medio: 0, Bajo: 0 };
     const bySemver = { Major: 0, Minor: 0, Patch: 0 };
     const byDev = {};
+    const byDevSit = {};
     const byComite = {};
     const byTipo = { tecnica: 0, usuario: 0 };
     const byDate = {};
+    const byDateSit = {};
     const byDateDev = {};
     let timelineTotal = 0;
     const matrixPrioRiesgo = {};
@@ -422,6 +424,10 @@
         const rgKey = Object.prototype.hasOwnProperty.call(byRiesgo, rg) ? rg : 'Sin definir';
         matrixPrioRiesgo[pr][rgKey] += 1;
       }
+
+      const sitDay = dateOnly(r.creada) || 'Sin fecha';
+      if (!byDateSit[sitDay]) byDateSit[sitDay] = { finalizado: 0, proceso: 0, rechazado: 0 };
+      byDateSit[sitDay][sit] += 1;
 
       const day = getTimelineDate(r);
       if (day) {
@@ -467,14 +473,20 @@
       }
 
       const devs = getDevActors(r);
+      const addDevStat = (devName) => {
+        byDev[devName] = (byDev[devName] || 0) + 1;
+        if (!byDevSit[devName]) byDevSit[devName] = { finalizado: 0, proceso: 0, rechazado: 0, total: 0 };
+        byDevSit[devName][sit] += 1;
+        byDevSit[devName].total += 1;
+      };
       if (devs.length === 0) {
         if (!fDev.length || fDev.indexOf('sin') >= 0) {
-          byDev['Sin asignar'] = (byDev['Sin asignar'] || 0) + 1;
+          addDevStat('Sin asignar');
         }
       } else {
         devs.forEach((d) => {
           if (!fDev.length || fDev.indexOf(d.usuario) >= 0) {
-            byDev[d.nombre] = (byDev[d.nombre] || 0) + 1;
+            addDevStat(d.nombre);
           }
         });
       }
@@ -514,9 +526,11 @@
       bySemver,
       versionedTotal,
       byDev,
+      byDevSit,
       byComite,
       byTipo,
       byDate,
+      byDateSit,
       byDateDev,
       timelineTotal,
       matrixPrioRiesgo,
@@ -567,6 +581,279 @@
       '<span class="dfs-text"><b>Filtrado por:</b> ' + parts.map((p) => '<span class="dfs-chip">' + App.esc(p) + '</span>').join(' ') +
       ' <span class="dfs-sep">|</span> Resultado: <b>' + filtered.length + ' de ' + totalAll + ' cambios (' + shareOfAll + ' del total)</b>' +
       ' · Finalizados: <b>' + m.bySituation.finalizado + ' (' + donePct + ')</b> · En proceso: <b>' + m.bySituation.proceso + '</b></span>';
+  }
+
+  /* ---------- Render de Gráfico de Áreas Apiladas (Situación de cierre acumulada) ---------- */
+  function renderStackedAreaSVG(byDateSit, bySituation, total, activeSits) {
+    const series = [
+      { key: 'finalizado', label: 'Finalizados (Implementada)', color: '#16a34a', fill: 'rgba(22,163,74,0.34)', total: bySituation.finalizado },
+      { key: 'proceso', label: 'En proceso / Sin finalizar', color: '#d97706', fill: 'rgba(217,119,6,0.34)', total: bySituation.proceso },
+      { key: 'rechazado', label: 'Rechazados', color: '#dc2626', fill: 'rgba(220,38,38,0.34)', total: bySituation.rechazado },
+    ];
+
+    const days = Object.keys(byDateSit).filter((d) => d !== 'Sin fecha').sort();
+    if (byDateSit['Sin fecha']) days.push('Sin fecha');
+
+    if (!days.length || total === 0) {
+      return '<p class="side-note" style="margin:6px 0">No hay registros para graficar la evolución de cierre.</p>';
+    }
+
+    // Construir puntos acumulados por fecha
+    const acc = { finalizado: 0, proceso: 0, rechazado: 0 };
+    const points = days.map((d) => {
+      const b = byDateSit[d] || { finalizado: 0, proceso: 0, rechazado: 0 };
+      acc.finalizado += b.finalizado;
+      acc.proceso += b.proceso;
+      acc.rechazado += b.rechazado;
+      return {
+        date: d,
+        label: d.length === 10 ? d.slice(8, 10) + '/' + d.slice(5, 7) : d,
+        day: { finalizado: b.finalizado, proceso: b.proceso, rechazado: b.rechazado },
+        cum: { finalizado: acc.finalizado, proceso: acc.proceso, rechazado: acc.rechazado },
+        cumTotal: acc.finalizado + acc.proceso + acc.rechazado,
+      };
+    });
+
+    // Si solo existe 1 fecha, proyectar banda limpia desde inicio hasta la fecha
+    const plotPoints = points.length === 1
+      ? [
+          { date: points[0].date, label: 'Inicio', day: { finalizado: 0, proceso: 0, rechazado: 0 }, cum: { finalizado: 0, proceso: 0, rechazado: 0 }, cumTotal: 0, synthetic: true },
+          points[0],
+        ]
+      : points;
+
+    const W_SVG = 380;
+    const H_SVG = 152;
+    const padL = 30;
+    const padR = 14;
+    const padT = 14;
+    const padB = 26;
+    const plotW = W_SVG - padL - padR;
+    const plotH = H_SVG - padT - padB;
+    const maxY = Math.max(1, total);
+
+    const xOf = (i) => padL + (plotPoints.length > 1 ? (i / (plotPoints.length - 1)) * plotW : plotW / 2);
+    const yOf = (v) => padT + plotH - (v / maxY) * plotH;
+
+    // Líneas de referencia horizontales (0, 50%, 100%)
+    const gridTicks = [0, Math.round(maxY / 2), maxY].filter((v, i, a) => a.indexOf(v) === i);
+    const gridHtml = gridTicks
+      .map((tv) => {
+        const y = yOf(tv).toFixed(1);
+        return (
+          '<line x1="' + padL + '" y1="' + y + '" x2="' + (W_SVG - padR) + '" y2="' + y + '" stroke="#e2e8f0" stroke-dasharray="3 3" />' +
+          '<text x="' + (padL - 5) + '" y="' + (Number(y) + 3).toFixed(1) + '" text-anchor="end" class="dash-svg-axis">' + tv + '</text>'
+        );
+      })
+      .join('');
+
+    // Calcular capas apiladas (bottom -> top)
+    const baseAt = plotPoints.map(() => 0);
+    let areasHtml = '';
+    let linesHtml = '';
+    let dotsHtml = '';
+
+    series.forEach((s) => {
+      const topAt = plotPoints.map((pt, i) => baseAt[i] + pt.cum[s.key]);
+      const isAct = activeSits.indexOf(s.key) >= 0;
+      const pctTxt = fmtPct(s.total, total);
+
+      // Polígono de área cerrada (top izq->der, bottom der->izq)
+      const topCoords = topAt.map((v, i) => xOf(i).toFixed(1) + ',' + yOf(v).toFixed(1));
+      const botCoords = baseAt.map((v, i) => xOf(i).toFixed(1) + ',' + yOf(v).toFixed(1)).reverse();
+      const polyPts = topCoords.concat(botCoords).join(' ');
+
+      if (s.total > 0) {
+        areasHtml +=
+          '<polygon class="dash-area-poly is-clickable' + (isAct ? ' is-active' : '') + '" points="' + polyPts + '" ' +
+          'fill="' + s.fill + '" stroke="none" data-f-key="situacion" data-f-val="' + s.key + '" ' +
+          'data-tip-title="' + App.esc(s.label) + '" data-tip-val="' + s.total + '" data-tip-pct="' + pctTxt + '" data-tip-total="' + total + '" />';
+
+        linesHtml +=
+          '<polyline class="dash-area-line" fill="none" stroke="' + s.color + '" stroke-width="' + (isAct ? '2.8' : '2') + '" points="' + topCoords.join(' ') + '" />';
+
+        plotPoints.forEach((pt, i) => {
+          if (pt.synthetic) return;
+          const cx = xOf(i).toFixed(1);
+          const cy = yOf(topAt[i]).toFixed(1);
+          const extra = 'En ' + pt.label + ': +' + pt.day[s.key] + ' · Acumulado: ' + pt.cum[s.key];
+          dotsHtml +=
+            '<circle class="dash-area-dot is-clickable" cx="' + cx + '" cy="' + cy + '" r="3.6" fill="' + s.color + '" stroke="#fff" stroke-width="1.4" ' +
+            'data-f-key="situacion" data-f-val="' + s.key + '" ' +
+            'data-tip-title="' + App.esc(s.label) + ' · ' + App.esc(pt.label) + '" ' +
+            'data-tip-val="' + pt.cum[s.key] + '" data-tip-pct="' + fmtPct(pt.cum[s.key], pt.cumTotal || total) + '" data-tip-total="' + (pt.cumTotal || total) + '" ' +
+            'data-tip-extra="' + App.esc(extra) + '" />';
+        });
+      }
+
+      for (let i = 0; i < plotPoints.length; i += 1) baseAt[i] = topAt[i];
+    });
+
+    // Etiquetas del eje X
+    const stepX = plotPoints.length > 6 ? Math.ceil(plotPoints.length / 6) : 1;
+    const xLabelsHtml = plotPoints
+      .map((pt, i) => {
+        if (i !== 0 && i !== plotPoints.length - 1 && i % stepX !== 0) return '';
+        const anchor = i === 0 ? 'start' : i === plotPoints.length - 1 ? 'end' : 'middle';
+        return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H_SVG - 7) + '" text-anchor="' + anchor + '" class="dash-svg-axis">' + App.esc(pt.label) + '</text>';
+      })
+      .join('');
+
+    const legendHtml = series
+      .map((s) => {
+        const p = fmtPct(s.total, total);
+        const isAct = activeSits.indexOf(s.key) >= 0;
+        return (
+          '<span class="dash-grp-leg-item is-clickable' + (isAct ? ' is-active' : '') + '" ' +
+          'data-f-key="situacion" data-f-val="' + s.key + '" ' +
+          'data-tip-title="' + App.esc(s.label) + '" data-tip-val="' + s.total + '" data-tip-pct="' + p + '" data-tip-total="' + total + '">' +
+            '<span class="dash-dot" style="background:' + s.color + '"></span>' +
+            '<span>' + App.esc(s.label) + '</span>' +
+            '<b>' + s.total + ' <small>(' + p + ')</small></b>' +
+          '</span>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="dash-area-wrap">' +
+        '<svg class="dash-area-svg" viewBox="0 0 ' + W_SVG + ' ' + H_SVG + '" role="img" aria-label="Áreas apiladas de situación de cierre de cambios">' +
+          gridHtml + areasHtml + linesHtml + dotsHtml + xLabelsHtml +
+        '</svg>' +
+        '<div class="dash-grp-legend">' + legendHtml + '</div>' +
+      '</div>'
+    );
+  }
+
+  /* ---------- Render de Gráfico Combo: Columnas Apiladas + Línea (% Cierre por Desarrollador) ---------- */
+  function renderDevComboSVG(byDevSit, total, activeDevs) {
+    const names = Object.keys(byDevSit).sort((a, b) => {
+      if (a === 'Sin asignar') return 1;
+      if (b === 'Sin asignar') return -1;
+      return byDevSit[b].total - byDevSit[a].total || a.localeCompare(b);
+    });
+
+    if (!names.length) {
+      return '<p class="side-note" style="margin:6px 0">No hay registros en este criterio.</p>';
+    }
+
+    const W_SVG = Math.max(380, names.length * 74 + 72);
+    const H_SVG = 178;
+    const padL = 30;
+    const padR = 36;
+    const padT = 18;
+    const padB = 34;
+    const plotW = W_SVG - padL - padR;
+    const plotH = H_SVG - padT - padB;
+    const maxCount = names.reduce((m, n) => Math.max(m, byDevSit[n].total), 1);
+
+    const yCount = (v) => padT + plotH - (v / maxCount) * plotH;
+    const yPct = (p) => padT + plotH - (p / 100) * plotH;
+
+    // Grilla horizontal (eje izquierdo: cantidad; eje derecho: %)
+    const gridHtml = [0, 0.5, 1]
+      .map((frac) => {
+        const y = (padT + plotH - frac * plotH).toFixed(1);
+        const leftVal = Math.round(frac * maxCount);
+        const rightVal = Math.round(frac * 100) + '%';
+        return (
+          '<line x1="' + padL + '" y1="' + y + '" x2="' + (W_SVG - padR) + '" y2="' + y + '" stroke="#e2e8f0" stroke-dasharray="3 3" />' +
+          '<text x="' + (padL - 5) + '" y="' + (Number(y) + 3).toFixed(1) + '" text-anchor="end" class="dash-svg-axis">' + leftVal + '</text>' +
+          '<text x="' + (W_SVG - padR + 5) + '" y="' + (Number(y) + 3).toFixed(1) + '" text-anchor="start" class="dash-svg-axis-r">' + rightVal + '</text>'
+        );
+      })
+      .join('');
+
+    const slotW = plotW / names.length;
+    const barW = Math.min(30, Math.max(16, slotW * 0.44));
+    const stackOrder = [
+      { key: 'finalizado', label: 'Finalizados', color: '#16a34a' },
+      { key: 'proceso', label: 'En proceso', color: '#d97706' },
+      { key: 'rechazado', label: 'Rechazados', color: '#dc2626' },
+    ];
+
+    let barsHtml = '';
+    let labelsHtml = '';
+    const linePts = [];
+    let lineDotsHtml = '';
+
+    names.forEach((name, idx) => {
+      const st = byDevSit[name];
+      const cx = padL + slotW * idx + slotW / 2;
+      const bx = cx - barW / 2;
+      const userKey = name === 'Sin asignar' ? 'sin' : (devNameToUser[name] || null);
+      const isAct = userKey !== null && activeDevs.indexOf(userKey) >= 0;
+      const fAttrs = userKey !== null
+        ? ' data-f-key="dev" data-f-val="' + App.esc(userKey) + '"'
+        : '';
+
+      // Fondo de columna activa
+      if (isAct) {
+        barsHtml += '<rect x="' + (bx - 4).toFixed(1) + '" y="' + (padT - 2) + '" width="' + (barW + 8).toFixed(1) + '" height="' + (plotH + 4) + '" rx="6" fill="rgba(37,99,235,0.12)" stroke="#2563eb" stroke-width="1" />';
+      }
+
+      // Segmentos apilados (bottom -> top)
+      let acc = 0;
+      stackOrder.forEach((seg) => {
+        const val = st[seg.key] || 0;
+        if (val <= 0) return;
+        const yTop = yCount(acc + val);
+        const yBot = yCount(acc);
+        const h = Math.max(2, yBot - yTop);
+        const extra = 'Total de ' + name + ': ' + st.total + ' · Cierre: ' + fmtPct(st.finalizado, st.total);
+        barsHtml +=
+          '<rect class="dash-combo-seg' + (fAttrs ? ' is-clickable' : '') + '" x="' + bx.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + seg.color + '"' + fAttrs +
+          ' data-tip-title="' + App.esc(name) + ' · ' + seg.label + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, st.total) + '" data-tip-total="' + st.total + '"' +
+          ' data-tip-extra="' + App.esc(extra) + '" />';
+        acc += val;
+      });
+
+      // Total encima de la barra apilada
+      barsHtml +=
+        '<text x="' + cx.toFixed(1) + '" y="' + Math.max(10, yCount(st.total) - 4).toFixed(1) + '" text-anchor="middle" class="dash-svg-val">' + st.total + '</text>';
+
+      // Etiqueta corta del desarrollador en eje X
+      const shortName = name === 'Sin asignar'
+        ? 'Sin asig.'
+        : name.split(' ').slice(0, 2).map((w, wi) => (wi === 1 ? w.charAt(0) + '.' : w)).join(' ');
+      labelsHtml +=
+        '<text x="' + cx.toFixed(1) + '" y="' + (H_SVG - 14) + '" text-anchor="middle" class="dash-svg-axis' + (isAct ? ' is-active' : '') + (fAttrs ? ' is-clickable' : '') + '"' + fAttrs +
+        ' data-tip-title="' + App.esc(name) + '" data-tip-val="' + st.total + '" data-tip-pct="' + fmtPct(st.total, total) + '" data-tip-total="' + total + '">' +
+        App.esc(shortName) + '</text>';
+
+      // Punto de la línea (% de cierre)
+      const closeRate = st.total ? (st.finalizado / st.total) * 100 : 0;
+      const ly = yPct(closeRate);
+      linePts.push(cx.toFixed(1) + ',' + ly.toFixed(1));
+      const rateTxt = (Number.isInteger(closeRate) ? closeRate.toFixed(0) : closeRate.toFixed(1)) + '%';
+      lineDotsHtml +=
+        '<circle class="dash-combo-dot' + (fAttrs ? ' is-clickable' : '') + '" cx="' + cx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.2" fill="#1e3a8a" stroke="#fff" stroke-width="1.6"' + fAttrs +
+        ' data-tip-title="' + App.esc(name) + ' · Tasa de cierre" data-tip-val="' + st.finalizado + '" data-tip-pct="' + rateTxt + '" data-tip-total="' + st.total + '"' +
+        ' data-tip-extra="Finalizados: ' + st.finalizado + ' · En proceso: ' + st.proceso + (st.rechazado ? ' · Rechazados: ' + st.rechazado : '') + '" />';
+    });
+
+    const lineHtml = linePts.length > 1
+      ? '<polyline fill="none" stroke="#1e3a8a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="' + linePts.join(' ') + '" />'
+      : '';
+
+    const legendHtml =
+      '<div class="dash-grp-legend">' +
+        '<span class="dash-grp-leg-item"><span class="dash-dot" style="background:#16a34a"></span><span>Finalizados</span></span>' +
+        '<span class="dash-grp-leg-item"><span class="dash-dot" style="background:#d97706"></span><span>En proceso</span></span>' +
+        '<span class="dash-grp-leg-item"><span class="dash-dot" style="background:#dc2626"></span><span>Rechazados</span></span>' +
+        '<span class="dash-grp-leg-item"><span class="dash-line-swatch"></span><span>% Cierre (línea)</span></span>' +
+      '</div>';
+
+    return (
+      '<div class="dash-combo-wrap">' +
+        '<div class="dash-combo-scroll">' +
+          '<svg class="dash-combo-svg" viewBox="0 0 ' + W_SVG + ' ' + H_SVG + '" role="img" aria-label="Columnas apiladas y línea de cierre por desarrollador">' +
+            gridHtml + barsHtml + lineHtml + lineDotsHtml + labelsHtml +
+          '</svg>' +
+        '</div>' +
+        legendHtml +
+      '</div>'
+    );
   }
 
   /* ---------- Render de Gráfico Circular (SVG Dona Interactivo) ---------- */
@@ -1022,12 +1309,7 @@
     }
 
     if ($('dashPieEstado')) {
-      const segsSit = [
-        { label: 'Finalizados (Implementada)', value: m.bySituation.finalizado, color: '#16a34a', filterValue: 'finalizado', active: filters.situacion.indexOf('finalizado') >= 0 },
-        { label: 'En proceso / Sin finalizar', value: m.bySituation.proceso, color: '#d97706', filterValue: 'proceso', active: filters.situacion.indexOf('proceso') >= 0 },
-        { label: 'Rechazados', value: m.bySituation.rechazado, color: '#dc2626', filterValue: 'rechazado', active: filters.situacion.indexOf('rechazado') >= 0 },
-      ];
-      $('dashPieEstado').innerHTML = renderPieSVG(segsSit, m.bySituation.finalizado, 'Finalizados', 'situacion');
+      $('dashPieEstado').innerHTML = renderStackedAreaSVG(m.byDateSit, m.bySituation, m.total, filters.situacion);
     }
 
     if ($('dashColTimeline')) {
@@ -1094,19 +1376,7 @@
     }
 
     if ($('dashBarDevs')) {
-      const devItems = Object.keys(m.byDev)
-        .sort((a, b) => m.byDev[b] - m.byDev[a])
-        .map((k) => {
-          const fVal = k === 'Sin asignar' ? 'sin' : (devNameToUser[k] || null);
-          return {
-            label: k,
-            value: m.byDev[k],
-            color: k === 'Sin asignar' ? '#94a3b8' : '#2563eb',
-            filterValue: fVal,
-            active: fVal !== null && filters.dev.indexOf(fVal) >= 0,
-          };
-        });
-      $('dashBarDevs').innerHTML = renderBarsHTML(devItems, m.total, 'dev');
+      $('dashBarDevs').innerHTML = renderDevComboSVG(m.byDevSit, m.total, filters.dev);
     }
 
     if ($('dashBarComite')) {
