@@ -440,6 +440,7 @@
     const byClase = { Normal: 0, 'Estándar': 0, Emergencia: 0, 'Sin clasificar': 0 };
     const bySituation = { proceso: 0, finalizado: 0, rechazado: 0 };
     const byEstado = {};
+    const byEstadoMeta = {};
     const byPrioridad = { 'Crítica': 0, Alta: 0, Media: 0, Baja: 0 };
     const byRiesgo = { Alto: 0, Medio: 0, Bajo: 0 };
     const bySemver = { Major: 0, Minor: 0, Patch: 0, 'Sin versión': 0 };
@@ -459,7 +460,10 @@
     let leadCount = 0;
     let versionedTotal = 0;
 
-    W().STATES.forEach((s) => { byEstado[s.id] = 0; });
+    W().STATES.forEach((s) => {
+      byEstado[s.id] = 0;
+      byEstadoMeta[s.id] = { count: 0, evSum: 0, hrsSum: 0, hrsCnt: 0 };
+    });
     ['Crítica', 'Alta', 'Media', 'Baja'].forEach((p) => {
       matrixPrioRiesgo[p] = { Alto: 0, Medio: 0, Bajo: 0, 'Sin definir': 0 };
       byPrioSemver[p] = { Major: 0, Minor: 0, Patch: 0, 'Sin versión': 0, total: 0 };
@@ -475,6 +479,17 @@
 
       const est = W().normalize(r.estado);
       byEstado[est] = (byEstado[est] || 0) + 1;
+      if (!byEstadoMeta[est]) byEstadoMeta[est] = { count: 0, evSum: 0, hrsSum: 0, hrsCnt: 0 };
+      byEstadoMeta[est].count += 1;
+      byEstadoMeta[est].evSum += Array.isArray(r.actividad) ? r.actividad.length : 0;
+      if (r.creada) {
+        const sMs = Date.parse(r.creada);
+        const eMs = Date.parse(r.actualizada || r.creada);
+        if (Number.isFinite(sMs) && Number.isFinite(eMs) && eMs >= sMs) {
+          byEstadoMeta[est].hrsSum += (eMs - sMs) / 3600000;
+          byEstadoMeta[est].hrsCnt += 1;
+        }
+      }
 
       if (r.tipo === 'tecnica') byTipo.tecnica += 1;
       else byTipo.usuario += 1;
@@ -598,6 +613,7 @@
       byClase,
       bySituation,
       byEstado,
+      byEstadoMeta,
       byPrioridad,
       byRiesgo,
       bySemver,
@@ -663,6 +679,151 @@
       '<span class="dfs-text"><b>Filtrado por:</b> ' + parts.map((p) => '<span class="dfs-chip">' + App.esc(p) + '</span>').join(' ') +
       ' <span class="dfs-sep">|</span> Resultado: <b>' + filtered.length + ' de ' + totalAll + ' cambios (' + shareOfAll + ' del total)</b>' +
       ' · Finalizados: <b>' + m.bySituation.finalizado + ' (' + donePct + ')</b> · En proceso: <b>' + m.bySituation.proceso + '</b></span>';
+  }
+
+  /* ---------- Render de Gráfico de Dispersión (Cambios por estado del flujo) ---------- */
+  function renderStateScatterSVG(byEstado, byEstadoMeta, total, activeStates) {
+    const stateColors = {
+      Recibida: '#64748b',
+      'En revisión': '#2563eb',
+      'Cambios solicitados': '#d97706',
+      Aprobada: '#0284c7',
+      'En implementación': '#7c3aed',
+      'Revisión de PR': '#4f46e5',
+      Implementada: '#16a34a',
+      Rechazada: '#dc2626',
+    };
+    const twoLine = {
+      Recibida: ['Recibida'],
+      'En revisión': ['En', 'revisión'],
+      'Cambios solicitados': ['Cambios', 'solicitados'],
+      Aprobada: ['Aprobada'],
+      'En implementación': ['En', 'implem.'],
+      'Revisión de PR': ['Revisión', 'de PR'],
+      Implementada: ['Implementada'],
+      Rechazada: ['Rechazada'],
+    };
+
+    const states = W().STATES.map((s) => ({
+      id: s.id,
+      value: byEstado[s.id] || 0,
+      meta: (byEstadoMeta && byEstadoMeta[s.id]) || { count: 0, evSum: 0, hrsSum: 0, hrsCnt: 0 },
+      color: stateColors[s.id] || '#2563eb',
+    }));
+
+    const maxY = Math.max(1, states.reduce((m, s) => Math.max(m, s.value), 0));
+    const W_SVG = 460;
+    const H_SVG = 196;
+    const padL = 30;
+    const padR = 24;
+    const padT = 34;
+    const padB = 40;
+    const plotW = W_SVG - padL - padR;
+    const plotH = H_SVG - padT - padB;
+    const slotW = plotW / states.length;
+    const xOf = (i) => padL + slotW * i + slotW / 2;
+    const yOf = (v) => padT + plotH - (v / maxY) * plotH;
+
+    const gridTicks = [0, Math.round(maxY / 2), maxY].filter((v, i, a) => a.indexOf(v) === i);
+    const gridHtml = gridTicks
+      .map((tv) => {
+        const y = yOf(tv).toFixed(1);
+        return (
+          '<line x1="' + padL + '" y1="' + y + '" x2="' + (W_SVG - padR) + '" y2="' + y + '" stroke="#e2e8f0" stroke-dasharray="3 3" />' +
+          '<text x="' + (padL - 6) + '" y="' + (Number(y) + 3).toFixed(1) + '" text-anchor="end" class="dash-svg-axis">' + tv + '</text>'
+        );
+      })
+      .join('');
+
+    let dropsHtml = '';
+    let bubblesHtml = '';
+    let labelsHtml = '';
+    const baseY = yOf(0);
+
+    states.forEach((st, idx) => {
+      const cx = xOf(idx);
+      const cy = yOf(st.value);
+      const pctNum = total ? (st.value / total) * 100 : 0;
+      const pctTxt = fmtPct(st.value, total);
+      const isAct = activeStates.indexOf(st.id) >= 0;
+
+      // Tooltip con métricas reales de actividad y tiempo
+      let extra = '';
+      if (st.value > 0 && st.meta) {
+        const avgEv = (st.meta.evSum / st.value).toFixed(1);
+        let avgTime = '—';
+        if (st.meta.hrsCnt > 0) {
+          const hrs = st.meta.hrsSum / st.meta.hrsCnt;
+          avgTime = hrs >= 24 ? (hrs / 24).toFixed(1) + ' d' : hrs >= 1 ? hrs.toFixed(1) + ' h' : Math.max(1, Math.round(hrs * 60)) + ' min';
+        }
+        extra = 'Prom. eventos: ' + avgEv + ' · Ciclo prom: ' + avgTime;
+      }
+
+      const tipAttrs =
+        ' data-f-key="estado" data-f-val="' + App.esc(st.id) + '"' +
+        ' data-tip-title="Estado: ' + App.esc(st.id) + '"' +
+        ' data-tip-val="' + st.value + '" data-tip-pct="' + pctTxt + '" data-tip-total="' + total + '"' +
+        (extra ? ' data-tip-extra="' + App.esc(extra) + '"' : '');
+
+      if (st.value > 0) {
+        const r = 9 + (pctNum / 100) * 10; // 9px a 19px proporcional al %
+        dropsHtml +=
+          '<line x1="' + cx.toFixed(1) + '" y1="' + (cy + r).toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + baseY.toFixed(1) + '" stroke="' + st.color + '" stroke-opacity="0.35" stroke-dasharray="3 3" stroke-width="1.4" />';
+
+        // Halo suave + burbuja principal
+        bubblesHtml +=
+          '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (r + 4).toFixed(1) + '" fill="' + st.color + '" fill-opacity="' + (isAct ? '0.26' : '0.14') + '" />' +
+          '<circle class="dash-scatter-dot is-clickable' + (isAct ? ' is-active' : '') + '" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + r.toFixed(1) + '" fill="' + st.color + '" stroke="#fff" stroke-width="1.8"' + tipAttrs + ' />';
+
+        // Rótulo directo encima de la burbuja: cantidad y %
+        const lblY = Math.max(13, cy - r - 7);
+        bubblesHtml +=
+          '<text x="' + cx.toFixed(1) + '" y="' + lblY.toFixed(1) + '" text-anchor="middle" class="dash-scatter-lbl" fill="' + st.color + '">' +
+            st.value + ' (' + pctTxt + ')' +
+          '</text>';
+      } else {
+        bubblesHtml +=
+          '<circle class="dash-scatter-zero is-clickable' + (isAct ? ' is-active' : '') + '" cx="' + cx.toFixed(1) + '" cy="' + baseY.toFixed(1) + '" r="4.2" fill="#ffffff" stroke="' + (isAct ? st.color : '#cbd5e1') + '" stroke-width="1.8"' + tipAttrs + ' />' +
+          '<text x="' + cx.toFixed(1) + '" y="' + (baseY - 8).toFixed(1) + '" text-anchor="middle" class="dash-scatter-ztxt">0</text>';
+      }
+
+      // Nombre del estado en eje X (1 o 2 líneas, negrita si tiene cambios)
+      const lines = twoLine[st.id] || [st.id];
+      const cls = 'dash-scatter-xaxis is-clickable' + (st.value > 0 ? ' has-val' : '') + (isAct ? ' is-active' : '');
+      labelsHtml +=
+        '<text x="' + cx.toFixed(1) + '" y="' + (baseY + 15).toFixed(1) + '" text-anchor="middle" class="' + cls + '"' + tipAttrs + '>' +
+          lines.map((ln, li) => '<tspan x="' + cx.toFixed(1) + '" dy="' + (li === 0 ? '0' : '11') + '">' + App.esc(ln) + '</tspan>').join('') +
+        '</text>';
+    });
+
+    // Banda inferior compacta con chips clicables de los estados con registros (y cualquier estado activo)
+    const chips = states
+      .filter((s) => s.value > 0 || activeStates.indexOf(s.id) >= 0)
+      .map((s) => {
+        const p = fmtPct(s.value, total);
+        const isAct = activeStates.indexOf(s.id) >= 0;
+        return (
+          '<span class="dash-grp-leg-item is-clickable' + (isAct ? ' is-active' : '') + '" ' +
+          'data-f-key="estado" data-f-val="' + App.esc(s.id) + '" ' +
+          'data-tip-title="Estado: ' + App.esc(s.id) + '" data-tip-val="' + s.value + '" data-tip-pct="' + p + '" data-tip-total="' + total + '">' +
+            '<span class="dash-dot" style="background:' + s.color + '"></span>' +
+            '<span>' + App.esc(s.id) + '</span>' +
+            '<b>' + s.value + ' <small>(' + p + ')</small></b>' +
+          '</span>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="dash-area-wrap">' +
+        '<div class="dash-combo-scroll">' +
+          '<svg class="dash-scatter-svg" viewBox="0 0 ' + W_SVG + ' ' + H_SVG + '" role="img" aria-label="Gráfico de dispersión de cambios por estado del flujo">' +
+            gridHtml + dropsHtml + bubblesHtml + labelsHtml +
+          '</svg>' +
+        '</div>' +
+        (chips ? '<div class="dash-grp-legend">' + chips + '</div>' : '') +
+      '</div>'
+    );
   }
 
   /* ---------- Render de Gráfico de Cintas (Ribbon Chart de Auditoría SCM) ---------- */
@@ -1690,24 +1851,7 @@
     }
 
     if ($('dashBarEstados')) {
-      const stateColors = {
-        Recibida: '#64748b',
-        'En revisión': '#2563eb',
-        'Cambios solicitados': '#d97706',
-        Aprobada: '#0284c7',
-        'En implementación': '#7c3aed',
-        'Revisión de PR': '#4f46e5',
-        Implementada: '#16a34a',
-        Rechazada: '#dc2626',
-      };
-      const barStates = W().STATES.map((s) => ({
-        label: s.id,
-        value: m.byEstado[s.id] || 0,
-        color: stateColors[s.id] || '#2563eb',
-        filterValue: s.id,
-        active: filters.estado.indexOf(s.id) >= 0,
-      }));
-      $('dashBarEstados').innerHTML = renderBarsHTML(barStates, m.total, 'estado');
+      $('dashBarEstados').innerHTML = renderStateScatterSVG(m.byEstado, m.byEstadoMeta, m.total, filters.estado);
     }
 
     if ($('dashBarPrioridad')) {
