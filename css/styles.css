@@ -1916,3 +1916,38 @@ button.dash-semver-pill.is-active {
 }
 .dash-ms-none:hover { background: #f1f5f9; color: #0f172a; }
 .dash-ms-none.is-checked { background: #eff6ff; color: #1d4ed8; }
+
+.dash-clase-pill.clase-none {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+@media print {
+  #view-dash .hist-top,
+  #view-dash .dash-filter-bar,
+  #view-dash .dash-pager,
+  #view-dash #dashTooltip {
+    display: none !important;
+  }
+  #view-dash .dash-kpi-card,
+  #view-dash .dash-chart-card,
+  #view-dash .dash-table-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #view-dash .dash-bar-fill,
+  #view-dash .dash-col-fill,
+  #view-dash .dash-mx-cell,
+  #view-dash .dash-pie-svg,
+  #view-dash .dash-filter-status {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #view-dash #dashTable th:last-child,
+  #view-dash #dashTable td:last-child {
+    display: none !important;
+  }
+}

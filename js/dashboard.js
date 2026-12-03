@@ -31,6 +31,8 @@
     prioridad: [],
     riesgo: [],
     ambiente: [],
+    estado: [],
+    semver: [],
   };
 
   const MS_LABELS = {
@@ -113,6 +115,11 @@
     add(rec.asignado);
     add(rec.revisor);
     if (rec.revision && rec.revision.por) add(rec.revision.por);
+    if (Array.isArray(rec.votos)) {
+      rec.votos.forEach((v) => {
+        if (v && v.usuario) map[v.usuario] = canonicalUserName(v.usuario, v.nombre);
+      });
+    }
     if (Array.isArray(rec.actividad)) {
       rec.actividad.forEach((a) => {
         if (a && a.rol === 'comite' && a.usuario) {
@@ -276,6 +283,8 @@
       prioridad: msState.prioridad.slice(),
       riesgo: msState.riesgo.slice(),
       ambiente: msState.ambiente.slice(),
+      estado: msState.estado.slice(),
+      semver: msState.semver.slice(),
       from: val('dashDateFrom', ''),
       to: val('dashDateTo', ''),
     };
@@ -315,8 +324,16 @@
       if (f.tipo.length && f.tipo.indexOf(r.tipo) < 0) return false;
       if (f.situacion.length && f.situacion.indexOf(getSituation(r)) < 0) return false;
       if (f.prioridad.length && f.prioridad.indexOf(r.prioridad || 'Media') < 0) return false;
-      if (f.riesgo.length && f.riesgo.indexOf(getRiesgo(r)) < 0) return false;
+      if (f.riesgo.length) {
+        const rgVal = getRiesgo(r) || 'Sin definir';
+        if (f.riesgo.indexOf(rgVal) < 0) return false;
+      }
       if (f.ambiente.length && f.ambiente.indexOf(getAmbiente(r)) < 0) return false;
+      if (f.estado && f.estado.length && f.estado.indexOf(W().normalize(r.estado)) < 0) return false;
+      if (f.semver && f.semver.length) {
+        const vt = r.revision && r.revision.version && r.revision.version.tipo ? r.revision.version.tipo : '';
+        if (f.semver.indexOf(vt) < 0) return false;
+      }
 
       const d = dateOnly(r.creada);
       if (f.from && d && d < f.from) return false;
@@ -342,6 +359,9 @@
     const byDate = {};
     const matrixPrioRiesgo = {};
     let emergenciaActivos = 0;
+    let leadSumHours = 0;
+    let leadCount = 0;
+    let versionedTotal = 0;
 
     W().STATES.forEach((s) => { byEstado[s.id] = 0; });
     ['Crítica', 'Alta', 'Media', 'Baja'].forEach((p) => {
@@ -378,7 +398,24 @@
 
       if (r.revision && r.revision.version && r.revision.version.tipo) {
         const vt = r.revision.version.tipo;
-        if (Object.prototype.hasOwnProperty.call(bySemver, vt)) bySemver[vt] += 1;
+        if (Object.prototype.hasOwnProperty.call(bySemver, vt)) {
+          bySemver[vt] += 1;
+          versionedTotal += 1;
+        }
+      }
+
+      if (sit === 'finalizado' && r.creada) {
+        const startMs = Date.parse(r.creada);
+        let endIso = r.actualizada || '';
+        if (Array.isArray(r.actividad)) {
+          const closeEv = r.actividad.slice().reverse().find((a) => a && a.tipo === 'estado' && a.a === 'Implementada' && a.fecha);
+          if (closeEv) endIso = closeEv.fecha;
+        }
+        const endMs = Date.parse(endIso);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+          leadSumHours += (endMs - startMs) / 3600000;
+          leadCount += 1;
+        }
       }
 
       const devs = getDevActors(r);
@@ -410,6 +447,15 @@
 
     const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
 
+    const avgLeadHours = leadCount ? leadSumHours / leadCount : null;
+    const avgLeadText = avgLeadHours == null
+      ? '—'
+      : avgLeadHours >= 24
+        ? (avgLeadHours / 24).toFixed(1) + ' d'
+        : avgLeadHours >= 1
+          ? avgLeadHours.toFixed(1) + ' h'
+          : Math.max(1, Math.round(avgLeadHours * 60)) + ' min';
+
     return {
       total,
       byClase,
@@ -418,12 +464,14 @@
       byPrioridad,
       byRiesgo,
       bySemver,
+      versionedTotal,
       byDev,
       byComite,
       byTipo,
       byDate,
       matrixPrioRiesgo,
       emergenciaActivos,
+      avgLeadText,
       pct,
     };
   }
@@ -441,6 +489,8 @@
         parts.push(MS_LABELS[k].title + ': ' + names);
       }
     });
+    if (filters.estado && filters.estado.length) parts.push('Estado: ' + filters.estado.join(', '));
+    if (filters.semver && filters.semver.length) parts.push('Versión: ' + filters.semver.join(', '));
     if (filters.from && filters.to && filters.from === filters.to) parts.push('Fecha: ' + filters.from);
     else {
       if (filters.from) parts.push('Desde: ' + filters.from);
@@ -597,7 +647,8 @@
   /* ---------- Render de Matriz de Control Operativo (Prioridad x Riesgo) ---------- */
   function renderMatrixHTML(matrix, total, filters) {
     const prios = ['Crítica', 'Alta', 'Media', 'Baja'];
-    const riesgos = ['Alto', 'Medio', 'Bajo'];
+    const hasUndefined = prios.some((p) => ((matrix[p] && matrix[p]['Sin definir']) || 0) > 0);
+    const riesgos = hasUndefined ? ['Alto', 'Medio', 'Bajo', 'Sin definir'] : ['Alto', 'Medio', 'Bajo'];
     const maxCell = prios.reduce(
       (mx, p) => Math.max(mx, riesgos.reduce((rm, r) => Math.max(rm, (matrix[p] && matrix[p][r]) || 0), 0)),
       0
@@ -612,7 +663,13 @@
             const pctTxt = fmtPct(v, total);
             const alpha = v > 0 ? (0.14 + (v / maxCell) * 0.42).toFixed(2) : '0';
             const bg = v > 0
-              ? (r === 'Alto' ? 'rgba(220,38,38,' + alpha + ')' : r === 'Medio' ? 'rgba(217,119,6,' + alpha + ')' : 'rgba(22,163,74,' + alpha + ')')
+              ? (r === 'Alto'
+                  ? 'rgba(220,38,38,' + alpha + ')'
+                  : r === 'Medio'
+                    ? 'rgba(217,119,6,' + alpha + ')'
+                    : r === 'Bajo'
+                      ? 'rgba(22,163,74,' + alpha + ')'
+                      : 'rgba(100,116,139,' + alpha + ')')
               : 'transparent';
             const isAct = filters.prioridad.indexOf(p) >= 0 && filters.riesgo.indexOf(r) >= 0;
             return (
@@ -628,9 +685,10 @@
       })
       .join('');
 
+    const colHeaders = riesgos.map((r) => '<th>' + App.esc(r) + '</th>').join('');
     return (
       '<table class="dash-matrix">' +
-        '<thead><tr><th>Prioridad \\ Riesgo</th><th>Alto</th><th>Medio</th><th>Bajo</th><th>Total</th></tr></thead>' +
+        '<thead><tr><th>Prioridad \\ Riesgo</th>' + colHeaders + '<th>Total</th></tr></thead>' +
         '<tbody>' + bodyRows + '</tbody>' +
       '</table>'
     );
@@ -658,7 +716,7 @@
       '<div class="dash-kpi-card kpi-done">' +
         '<span class="kpi-label">Finalizados (Implementados)</span>' +
         '<strong class="kpi-value">' + m.bySituation.finalizado + '</strong>' +
-        '<span class="kpi-sub">Tasa cierre: <b>' + m.pct(m.bySituation.finalizado) + '%</b> · Rechazados: ' + m.bySituation.rechazado + '</span>' +
+        '<span class="kpi-sub">Cierre: <b>' + m.pct(m.bySituation.finalizado) + '%</b> · Ciclo prom: <b>' + App.esc(m.avgLeadText) + '</b></span>' +
       '</div>'
     );
   }
@@ -695,7 +753,7 @@
         const clase = getClase(r);
         const sol = App.History && App.History.getSolicitante ? App.History.getSolicitante(r) : (r.autor ? r.autor.nombre : '—');
         const ver = r.revision && r.revision.version ? (r.revision.version.numero || r.revision.version.tipo) : '—';
-        const claseCls = clase === 'Emergencia' ? 'clase-eme' : clase === 'Estándar' ? 'clase-est' : 'clase-norm';
+        const claseCls = clase === 'Emergencia' ? 'clase-eme' : clase === 'Estándar' ? 'clase-est' : clase === 'Normal' ? 'clase-norm' : 'clase-none';
         return (
           '<tr>' +
           '<td><span class="mono hist-code">' + App.esc(r.id) + '</span></td>' +
@@ -741,13 +799,6 @@
     if (!key) return;
     if (msState[key]) {
       toggleMsValue(key, val);
-    } else if (key === 'estado') {
-      const s = $('dashSearch');
-      if (s) {
-        s.value = s.value.trim().toLowerCase() === val.toLowerCase() ? '' : val;
-        currentPage = 1;
-        updateView();
-      }
     } else if (key === 'fecha') {
       const f = $('dashDateFrom');
       const t = $('dashDateTo');
@@ -840,7 +891,7 @@
         value: m.byEstado[s.id] || 0,
         color: stateColors[s.id] || '#2563eb',
         filterValue: s.id,
-        active: normTxt(filters.query) === normTxt(s.id),
+        active: filters.estado.indexOf(s.id) >= 0,
       }));
       $('dashBarEstados').innerHTML = renderBarsHTML(barStates, m.total, 'estado');
     }
@@ -857,6 +908,11 @@
         'data-f-key="riesgo" data-f-val="' + lbl + '" ' +
         'data-tip-title="Riesgo ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.total) + '" data-tip-total="' + m.total + '">' +
         lbl + ': <b>' + val + '</b></button>';
+      const verPill = (lbl, val) =>
+        '<button type="button" class="dash-semver-pill is-clickable' + (filters.semver.indexOf(lbl) >= 0 ? ' is-active' : '') + '" ' +
+        'data-f-key="semver" data-f-val="' + lbl + '" ' +
+        'data-tip-title="Versión ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.versionedTotal) + '" data-tip-total="' + m.versionedTotal + '">' +
+        lbl + ': <b>' + val + '</b></button>';
       const extraHtml =
         '<div class="dash-semver-box">' +
           '<span class="dash-semver-title">Riesgo:</span>' +
@@ -866,9 +922,9 @@
         '</div>' +
         '<div class="dash-semver-box" style="margin-top:8px; padding-top:8px;">' +
           '<span class="dash-semver-title">Versiones:</span>' +
-          '<span class="dash-semver-pill" data-tip-title="Versión Major" data-tip-val="' + m.bySemver.Major + '" data-tip-pct="' + fmtPct(m.bySemver.Major, m.total) + '" data-tip-total="' + m.total + '">Major: <b>' + m.bySemver.Major + '</b></span>' +
-          '<span class="dash-semver-pill" data-tip-title="Versión Minor" data-tip-val="' + m.bySemver.Minor + '" data-tip-pct="' + fmtPct(m.bySemver.Minor, m.total) + '" data-tip-total="' + m.total + '">Minor: <b>' + m.bySemver.Minor + '</b></span>' +
-          '<span class="dash-semver-pill" data-tip-title="Versión Patch" data-tip-val="' + m.bySemver.Patch + '" data-tip-pct="' + fmtPct(m.bySemver.Patch, m.total) + '" data-tip-total="' + m.total + '">Patch: <b>' + m.bySemver.Patch + '</b></span>' +
+          verPill('Major', m.bySemver.Major) +
+          verPill('Minor', m.bySemver.Minor) +
+          verPill('Patch', m.bySemver.Patch) +
         '</div>';
       $('dashBarPrioridad').innerHTML = renderBarsHTML(barPrio, m.total, 'prioridad') + extraHtml;
     }
@@ -964,6 +1020,46 @@
     });
   }
 
+  /* ---------- Exportar CSV (todos los filtrados, UTF-8 BOM para Excel) ---------- */
+  function exportCSV() {
+    if (!lastFilteredList.length) {
+      if (App.toastWarning) App.toastWarning('No hay cambios filtrados para exportar.');
+      return;
+    }
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const headers = ['Código', 'Clase ITIL', 'Tipo', 'Título', 'Solicitante', 'Desarrolladores', 'Prioridad', 'Riesgo', 'Estado', 'PR', 'Versión', 'Creada'];
+    const lines = [headers.map(q).join(',')].concat(
+      lastFilteredList.map((r) => {
+        const sol = App.History && App.History.getSolicitante ? App.History.getSolicitante(r) : (r.autor ? r.autor.nombre : '');
+        const devs = getDevActors(r).map((d) => d.nombre).join(' / ');
+        const ver = r.revision && r.revision.version ? (r.revision.version.numero || r.revision.version.tipo) : '';
+        return [
+          r.id,
+          getClase(r),
+          r.tipo === 'tecnica' ? 'Técnica' : 'Usuario',
+          r.titulo,
+          sol,
+          devs,
+          r.prioridad || '',
+          getRiesgo(r) || 'Sin definir',
+          W().normalize(r.estado),
+          r.pr && r.pr.numero ? '#' + r.pr.numero : '',
+          ver,
+          dateOnly(r.creada),
+        ].map(q).join(',');
+      })
+    );
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'reporte-control-cambios-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (App.toastSuccess) App.toastSuccess('Reporte CSV exportado (' + lastFilteredList.length + ' registros).');
+  }
+
   function init() {
     const onFilterChange = () => { currentPage = 1; updateView(); };
     if ($('dashSearch')) $('dashSearch').addEventListener('input', onFilterChange);
@@ -1008,6 +1104,7 @@
 
     if ($('btnDashReset')) $('btnDashReset').addEventListener('click', resetFilters);
     if ($('btnDashBack')) $('btnDashBack').addEventListener('click', () => App.openHistory());
+    if ($('btnDashCsv')) $('btnDashCsv').addEventListener('click', exportCSV);
     if ($('btnDashPrint')) $('btnDashPrint').addEventListener('click', () => window.print());
     if ($('btnHistDash')) $('btnHistDash').addEventListener('click', () => App.openDashboard());
 
