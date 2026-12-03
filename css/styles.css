@@ -1999,6 +1999,42 @@ button.dash-semver-pill.is-active {
   left: 4px;
 }
 
+/* Tarjeta a ancho completo + Gráfico de cintas (Ribbon Chart) */
+.dash-chart-full {
+  grid-column: 1 / -1;
+}
+.dash-ribbon-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dash-ribbon-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.dash-ribbon-band {
+  opacity: 0.34;
+  cursor: pointer;
+  transition: opacity .15s ease;
+}
+.dash-ribbon-band:hover { opacity: 0.64; }
+.dash-ribbon-band.is-active { opacity: 0.72; }
+.dash-ribbon-block {
+  cursor: pointer;
+  transition: opacity .15s ease;
+}
+.dash-ribbon-block:hover { opacity: 0.86; }
+.dash-ribbon-block.is-active { stroke: #0f172a; stroke-width: 1.8; }
+.dash-ribbon-num {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #ffffff;
+  pointer-events: none;
+}
+.dash-combo-seg.is-active { stroke: #0f172a; stroke-width: 1.8; }
+
 .dash-matrix {
   width: 100%;
   border-collapse: collapse;
@@ -2164,6 +2200,7 @@ button.dash-semver-pill.is-active {
   #view-dash .dash-grp-fill,
   #view-dash .dash-area-svg,
   #view-dash .dash-combo-svg,
+  #view-dash .dash-ribbon-svg,
   #view-dash .dash-mx-cell,
   #view-dash .dash-pie-svg,
   #view-dash .dash-filter-status {

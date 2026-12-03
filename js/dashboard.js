@@ -45,7 +45,17 @@
     ambiente: [],
     estado: [],
     semver: [],
+    auditoria: [],
   };
+
+  const AUDIT_SERIES = [
+    { key: 'gobierno', label: 'Gobierno CCB', color: '#2563eb' },
+    { key: 'ejecucion', label: 'Ejecución Dev', color: '#7c3aed' },
+    { key: 'cierre', label: 'Cierre y PR', color: '#16a34a' },
+    { key: 'retrabajo', label: 'Retrabajo y Rechazos', color: '#dc2626' },
+    { key: 'ingreso', label: 'Ingreso y Seguimiento', color: '#0d9488' },
+  ];
+  const AUDIT_LABELS = AUDIT_SERIES.reduce((acc, s) => { acc[s.key] = s.label; return acc; }, {});
 
   const MS_LABELS = {
     dev: { def: 'Todos los desarrolladores', container: 'dashFilterDev', details: 'ms-dev', title: 'Desarrollador' },
@@ -173,6 +183,52 @@
 
   function getTimelineDate(rec) {
     return timelineMode === 'impl' ? getImplementedDate(rec) : dateOnly(rec.creada);
+  }
+
+  function classifyAuditEvent(ev) {
+    if (!ev || !ev.tipo) return null;
+    if (
+      ev.tipo === 'edicion' ||
+      (ev.tipo === 'estado' && (ev.a === 'Cambios solicitados' || ev.a === 'Rechazada')) ||
+      (ev.tipo === 'voto' && ev.voto && String(ev.voto).toLowerCase() !== 'aprobar')
+    ) {
+      return 'retrabajo';
+    }
+    if (ev.tipo === 'revision' || (ev.tipo === 'estado' && ev.a === 'Implementada')) {
+      return 'cierre';
+    }
+    if (
+      ev.tipo === 'implementador' ||
+      ev.tipo === 'rama' ||
+      ev.tipo === 'avance' ||
+      (ev.tipo === 'estado' && (ev.a === 'En implementación' || ev.a === 'Revisión de PR'))
+    ) {
+      return 'ejecucion';
+    }
+    if (
+      ev.tipo === 'voto' ||
+      ev.tipo === 'asignacion' ||
+      (ev.tipo === 'estado' && (ev.a === 'En revisión' || ev.a === 'Aprobada'))
+    ) {
+      return 'gobierno';
+    }
+    return 'ingreso';
+  }
+
+  function getRecordAuditKeys(rec) {
+    const set = {};
+    if (Array.isArray(rec.actividad)) {
+      rec.actividad.forEach((ev) => {
+        const k = classifyAuditEvent(ev);
+        if (k) set[k] = true;
+      });
+    }
+    return Object.keys(set);
+  }
+
+  function getSemverType(rec) {
+    const vt = rec.revision && rec.revision.version && rec.revision.version.tipo ? rec.revision.version.tipo : '';
+    return vt === 'Major' || vt === 'Minor' || vt === 'Patch' ? vt : 'Sin versión';
   }
 
   function fmtPct(n, total) {
@@ -313,6 +369,7 @@
       ambiente: msState.ambiente.slice(),
       estado: msState.estado.slice(),
       semver: msState.semver.slice(),
+      auditoria: msState.auditoria.slice(),
       from: val('dashDateFrom', ''),
       to: val('dashDateTo', ''),
     };
@@ -359,8 +416,13 @@
       if (f.ambiente.length && f.ambiente.indexOf(getAmbiente(r)) < 0) return false;
       if (f.estado && f.estado.length && f.estado.indexOf(W().normalize(r.estado)) < 0) return false;
       if (f.semver && f.semver.length) {
-        const vt = r.revision && r.revision.version && r.revision.version.tipo ? r.revision.version.tipo : '';
+        const vt = getSemverType(r);
         if (f.semver.indexOf(vt) < 0) return false;
+      }
+      if (f.auditoria && f.auditoria.length) {
+        const keys = getRecordAuditKeys(r);
+        const ok = f.auditoria.some((k) => keys.indexOf(k) >= 0);
+        if (!ok) return false;
       }
 
       const d = getTimelineDate(r);
@@ -380,7 +442,8 @@
     const byEstado = {};
     const byPrioridad = { 'Crítica': 0, Alta: 0, Media: 0, Baja: 0 };
     const byRiesgo = { Alto: 0, Medio: 0, Bajo: 0 };
-    const bySemver = { Major: 0, Minor: 0, Patch: 0 };
+    const bySemver = { Major: 0, Minor: 0, Patch: 0, 'Sin versión': 0 };
+    const byPrioSemver = {};
     const byDev = {};
     const byDevSit = {};
     const byComite = {};
@@ -388,6 +451,7 @@
     const byDate = {};
     const byDateSit = {};
     const byDateDev = {};
+    const byDateAudit = {};
     let timelineTotal = 0;
     const matrixPrioRiesgo = {};
     let emergenciaActivos = 0;
@@ -398,6 +462,7 @@
     W().STATES.forEach((s) => { byEstado[s.id] = 0; });
     ['Crítica', 'Alta', 'Media', 'Baja'].forEach((p) => {
       matrixPrioRiesgo[p] = { Alto: 0, Medio: 0, Bajo: 0, 'Sin definir': 0 };
+      byPrioSemver[p] = { Major: 0, Minor: 0, Patch: 0, 'Sin versión': 0, total: 0 };
     });
 
     list.forEach((r) => {
@@ -450,12 +515,24 @@
         }
       }
 
-      if (r.revision && r.revision.version && r.revision.version.tipo) {
-        const vt = r.revision.version.tipo;
-        if (Object.prototype.hasOwnProperty.call(bySemver, vt)) {
-          bySemver[vt] += 1;
-          versionedTotal += 1;
-        }
+      const sv = getSemverType(r);
+      bySemver[sv] = (bySemver[sv] || 0) + 1;
+      if (sv !== 'Sin versión') versionedTotal += 1;
+      if (byPrioSemver[pr]) {
+        byPrioSemver[pr][sv] = (byPrioSemver[pr][sv] || 0) + 1;
+        byPrioSemver[pr].total += 1;
+      }
+
+      if (Array.isArray(r.actividad)) {
+        r.actividad.forEach((ev) => {
+          const ak = classifyAuditEvent(ev);
+          const aday = dateOnly(ev.fecha) || dateOnly(r.creada);
+          if (!ak || !aday) return;
+          if (!byDateAudit[aday]) byDateAudit[aday] = {};
+          if (!byDateAudit[aday][ak]) byDateAudit[aday][ak] = { count: 0, tickets: {} };
+          byDateAudit[aday][ak].count += 1;
+          byDateAudit[aday][ak].tickets[r.id] = true;
+        });
       }
 
       if (sit === 'finalizado' && r.creada) {
@@ -524,6 +601,7 @@
       byPrioridad,
       byRiesgo,
       bySemver,
+      byPrioSemver,
       versionedTotal,
       byDev,
       byDevSit,
@@ -532,6 +610,7 @@
       byDate,
       byDateSit,
       byDateDev,
+      byDateAudit,
       timelineTotal,
       matrixPrioRiesgo,
       emergenciaActivos,
@@ -555,6 +634,9 @@
     });
     if (filters.estado && filters.estado.length) parts.push('Estado: ' + filters.estado.join(', '));
     if (filters.semver && filters.semver.length) parts.push('Versión: ' + filters.semver.join(', '));
+    if (filters.auditoria && filters.auditoria.length) {
+      parts.push('Auditoría: ' + filters.auditoria.map((k) => AUDIT_LABELS[k] || k).join(', '));
+    }
     if (filters.from && filters.to && filters.from === filters.to) parts.push('Fecha: ' + filters.from);
     else {
       if (filters.from) parts.push('Desde: ' + filters.from);
@@ -581,6 +663,274 @@
       '<span class="dfs-text"><b>Filtrado por:</b> ' + parts.map((p) => '<span class="dfs-chip">' + App.esc(p) + '</span>').join(' ') +
       ' <span class="dfs-sep">|</span> Resultado: <b>' + filtered.length + ' de ' + totalAll + ' cambios (' + shareOfAll + ' del total)</b>' +
       ' · Finalizados: <b>' + m.bySituation.finalizado + ' (' + donePct + ')</b> · En proceso: <b>' + m.bySituation.proceso + '</b></span>';
+  }
+
+  /* ---------- Render de Gráfico de Cintas (Ribbon Chart de Auditoría SCM) ---------- */
+  function renderAuditRibbonSVG(byDateAudit, activeAudit) {
+    const days = Object.keys(byDateAudit).sort();
+    if (!days.length) {
+      return '<p class="side-note" style="margin:6px 0">No hay eventos de auditoría registrados para el filtro actual.</p>';
+    }
+
+    const seriesTotals = {};
+    const seriesTickets = {};
+    AUDIT_SERIES.forEach((s) => { seriesTotals[s.key] = 0; seriesTickets[s.key] = {}; });
+
+    let maxDayTotal = 1;
+    const dayInfo = days.map((d) => {
+      const bucket = byDateAudit[d] || {};
+      let dayTotal = 0;
+      const entries = AUDIT_SERIES.map((s) => {
+        const cell = bucket[s.key] || { count: 0, tickets: {} };
+        const tIds = Object.keys(cell.tickets);
+        dayTotal += cell.count;
+        seriesTotals[s.key] += cell.count;
+        tIds.forEach((id) => { seriesTickets[s.key][id] = true; });
+        return { key: s.key, label: s.label, color: s.color, count: cell.count, tickets: tIds };
+      });
+      if (dayTotal > maxDayTotal) maxDayTotal = dayTotal;
+
+      const ranked = entries.slice().sort((a, b) => b.count - a.count || AUDIT_SERIES.findIndex((x) => x.key === a.key) - AUDIT_SERIES.findIndex((x) => x.key === b.key));
+      const rankMap = {};
+      ranked.forEach((e, idx) => { rankMap[e.key] = e.count > 0 ? idx + 1 : null; });
+
+      return { date: d, label: d.length === 10 ? d.slice(8, 10) + '/' + d.slice(5, 7) : d, total: dayTotal, ranked, rankMap };
+    });
+
+    const grandTotal = Object.keys(seriesTotals).reduce((acc, k) => acc + seriesTotals[k], 0);
+    if (grandTotal === 0) {
+      return '<p class="side-note" style="margin:6px 0">Sin eventos de auditoría en el rango actual.</p>';
+    }
+
+    const W_SVG = 760;
+    const H_SVG = 218;
+    const padL = 36;
+    const padR = 36;
+    const padT = 18;
+    const padB = 34;
+    const plotW = W_SVG - padL - padR;
+    const plotH = H_SVG - padT - padB;
+    const colW = days.length === 1 ? 76 : Math.min(56, Math.max(30, plotW / (days.length * 3.1)));
+    const xCenter = (i) => (days.length === 1 ? padL + plotW / 2 : padL + colW / 2 + (i / (days.length - 1)) * (plotW - colW));
+
+    const gridTicks = [0, Math.round(maxDayTotal / 2), maxDayTotal].filter((v, i, a) => a.indexOf(v) === i);
+    const gridHtml = gridTicks
+      .map((tv) => {
+        const y = (padT + plotH - (tv / maxDayTotal) * plotH).toFixed(1);
+        return (
+          '<line x1="' + (padL - 4) + '" y1="' + y + '" x2="' + (W_SVG - padR + 4) + '" y2="' + y + '" stroke="#e2e8f0" stroke-dasharray="3 3" />' +
+          '<text x="' + (padL - 8) + '" y="' + (Number(y) + 3).toFixed(1) + '" text-anchor="end" class="dash-svg-axis">' + tv + '</text>'
+        );
+      })
+      .join('');
+
+    const rectsByDay = dayInfo.map((di, i) => {
+      const colH = (di.total / maxDayTotal) * plotH;
+      let cursorY = padT + plotH - colH;
+      const map = {};
+      di.ranked.forEach((e) => {
+        if (e.count <= 0) return;
+        const rawH = (e.count / di.total) * colH;
+        const h = Math.max(3, rawH);
+        const yTop = cursorY;
+        const yBot = cursorY + h;
+        cursorY = yBot;
+        map[e.key] = {
+          x: xCenter(i) - colW / 2,
+          xL: xCenter(i) - colW / 2,
+          xR: xCenter(i) + colW / 2,
+          yTop,
+          yBot,
+          h,
+          count: e.count,
+          tickets: e.tickets,
+          rank: di.rankMap[e.key],
+          color: e.color,
+          label: e.label,
+        };
+      });
+      return map;
+    });
+
+    let ribbonsHtml = '';
+    for (let i = 0; i < dayInfo.length - 1; i += 1) {
+      const d1 = dayInfo[i];
+      const d2 = dayInfo[i + 1];
+      AUDIT_SERIES.forEach((s) => {
+        const b1 = rectsByDay[i][s.key];
+        const b2 = rectsByDay[i + 1][s.key];
+        if (!b1 || !b2) return;
+        const x1 = b1.xR;
+        const x2 = b2.xL;
+        const mx = ((x1 + x2) / 2).toFixed(1);
+        const pathD =
+          'M ' + x1.toFixed(1) + ',' + b1.yTop.toFixed(1) +
+          ' C ' + mx + ',' + b1.yTop.toFixed(1) + ' ' + mx + ',' + b2.yTop.toFixed(1) + ' ' + x2.toFixed(1) + ',' + b2.yTop.toFixed(1) +
+          ' L ' + x2.toFixed(1) + ',' + b2.yBot.toFixed(1) +
+          ' C ' + mx + ',' + b2.yBot.toFixed(1) + ' ' + mx + ',' + b1.yBot.toFixed(1) + ' ' + x1.toFixed(1) + ',' + b1.yBot.toFixed(1) + ' Z';
+        const isAct = activeAudit.indexOf(s.key) >= 0;
+        const delta = b1.rank && b2.rank ? b1.rank - b2.rank : 0;
+        const deltaTxt = delta > 0 ? '↑' + delta + ' puestos' : delta < 0 ? '↓' + Math.abs(delta) + ' puestos' : 'Mantiene #' + b2.rank;
+        const extra = d1.label + ' (#' + b1.rank + ': ' + b1.count + ') → ' + d2.label + ' (#' + b2.rank + ': ' + b2.count + ') · ' + deltaTxt;
+        ribbonsHtml +=
+          '<path class="dash-ribbon-band is-clickable' + (isAct ? ' is-active' : '') + '" d="' + pathD + '" fill="' + s.color + '" ' +
+          'data-f-key="auditoria" data-f-val="' + s.key + '" ' +
+          'data-tip-title="' + App.esc(s.label) + ' (' + d1.label + ' → ' + d2.label + ')" ' +
+          'data-tip-val="' + b2.count + '" data-tip-pct="' + fmtPct(b2.count, d2.total) + '" data-tip-total="' + d2.total + '" ' +
+          'data-tip-extra="' + App.esc(extra) + '" />';
+      });
+    }
+
+    let colsHtml = '';
+    let xAxisHtml = '';
+    dayInfo.forEach((di, i) => {
+      const cx = xCenter(i);
+      const colTop = padT + plotH - (di.total / maxDayTotal) * plotH;
+      colsHtml += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, colTop - 5).toFixed(1) + '" text-anchor="middle" class="dash-svg-val">' + di.total + ' ev.</text>';
+
+      di.ranked.forEach((e) => {
+        const b = rectsByDay[i][e.key];
+        if (!b) return;
+        const isAct = activeAudit.indexOf(e.key) >= 0;
+        const prevRank = i > 0 ? dayInfo[i - 1].rankMap[e.key] : null;
+        let rankTxt = 'Ranking #' + b.rank;
+        if (prevRank != null) {
+          const delta = prevRank - b.rank;
+          rankTxt += delta > 0 ? ' (↑' + delta + ' vs. día previo)' : delta < 0 ? ' (↓' + Math.abs(delta) + ' vs. día previo)' : ' (= igual)';
+        }
+        const tPreview = b.tickets.slice(0, 4).join(', ') + (b.tickets.length > 4 ? ' (+' + (b.tickets.length - 4) + ')' : '');
+        const extra = rankTxt + ' · ' + b.tickets.length + (b.tickets.length === 1 ? ' ticket: ' : ' tickets: ') + tPreview;
+
+        colsHtml +=
+          '<rect class="dash-ribbon-block is-clickable' + (isAct ? ' is-active' : '') + '" ' +
+          'x="' + b.x.toFixed(1) + '" y="' + b.yTop.toFixed(1) + '" width="' + colW.toFixed(1) + '" height="' + Math.max(2, b.h - 1).toFixed(1) + '" rx="2" ' +
+          'fill="' + b.color + '" stroke="#fff" stroke-width="1" ' +
+          'data-f-key="auditoria" data-f-val="' + e.key + '" ' +
+          'data-tip-title="' + App.esc(e.label) + ' · ' + App.esc(di.label) + '" ' +
+          'data-tip-val="' + b.count + '" data-tip-pct="' + fmtPct(b.count, di.total) + '" data-tip-total="' + di.total + '" ' +
+          'data-tip-extra="' + App.esc(extra) + '" />';
+
+        if (b.h >= 15) {
+          colsHtml +=
+            '<text x="' + cx.toFixed(1) + '" y="' + (b.yTop + b.h / 2 + 3.5).toFixed(1) + '" text-anchor="middle" class="dash-ribbon-num">' + b.count + '</text>';
+        }
+      });
+
+      xAxisHtml += '<text x="' + cx.toFixed(1) + '" y="' + (H_SVG - 10) + '" text-anchor="middle" class="dash-svg-axis">' + App.esc(di.label) + '</text>';
+    });
+
+    const legendHtml = AUDIT_SERIES
+      .map((s) => {
+        const cnt = seriesTotals[s.key] || 0;
+        const uniq = Object.keys(seriesTickets[s.key] || {}).length;
+        const isAct = activeAudit.indexOf(s.key) >= 0;
+        const extra = uniq + (uniq === 1 ? ' ticket afectado' : ' tickets afectados');
+        return (
+          '<span class="dash-grp-leg-item is-clickable' + (isAct ? ' is-active' : '') + '" ' +
+          'data-f-key="auditoria" data-f-val="' + s.key + '" ' +
+          'data-tip-title="' + App.esc(s.label) + '" data-tip-val="' + cnt + '" data-tip-pct="' + fmtPct(cnt, grandTotal) + '" data-tip-total="' + grandTotal + '" ' +
+          'data-tip-extra="' + App.esc(extra) + '">' +
+            '<span class="dash-dot" style="background:' + s.color + '"></span>' +
+            '<span>' + App.esc(s.label) + '</span>' +
+            '<b>' + cnt + '</b>' +
+          '</span>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="dash-ribbon-wrap">' +
+        '<div class="dash-combo-scroll">' +
+          '<svg class="dash-ribbon-svg" viewBox="0 0 ' + W_SVG + ' ' + H_SVG + '" role="img" aria-label="Gráfico de cintas de auditoría SCM por fecha">' +
+            gridHtml + ribbonsHtml + colsHtml + xAxisHtml +
+          '</svg>' +
+        '</div>' +
+        '<div class="dash-grp-legend">' + legendHtml + '</div>' +
+      '</div>'
+    );
+  }
+
+  /* ---------- Render de Columnas Apiladas (Prioridad × Versionamiento SemVer) ---------- */
+  function renderPrioSemverStackedSVG(byPrioSemver, total, activePrios, activeSemvers) {
+    const prios = ['Crítica', 'Alta', 'Media', 'Baja'];
+    const stacks = [
+      { key: 'Major', color: '#7c3aed' },
+      { key: 'Minor', color: '#2563eb' },
+      { key: 'Patch', color: '#dc2626' },
+      { key: 'Sin versión', color: '#cbd5e1' },
+    ];
+    const maxVal = prios.reduce((m, p) => Math.max(m, (byPrioSemver[p] && byPrioSemver[p].total) || 0), 1);
+
+    const W_SVG = 380;
+    const H_SVG = 156;
+    const padL = 28;
+    const padR = 14;
+    const padT = 18;
+    const padB = 28;
+    const plotW = W_SVG - padL - padR;
+    const plotH = H_SVG - padT - padB;
+    const yOf = (v) => padT + plotH - (v / maxVal) * plotH;
+
+    const gridTicks = [0, Math.round(maxVal / 2), maxVal].filter((v, i, a) => a.indexOf(v) === i);
+    const gridHtml = gridTicks
+      .map((tv) => {
+        const y = yOf(tv).toFixed(1);
+        return (
+          '<line x1="' + padL + '" y1="' + y + '" x2="' + (W_SVG - padR) + '" y2="' + y + '" stroke="#e2e8f0" stroke-dasharray="3 3" />' +
+          '<text x="' + (padL - 5) + '" y="' + (Number(y) + 3).toFixed(1) + '" text-anchor="end" class="dash-svg-axis">' + tv + '</text>'
+        );
+      })
+      .join('');
+
+    const slotW = plotW / prios.length;
+    const barW = Math.min(38, slotW * 0.48);
+    let barsHtml = '';
+    let labelsHtml = '';
+
+    prios.forEach((p, idx) => {
+      const row = byPrioSemver[p] || { Major: 0, Minor: 0, Patch: 0, 'Sin versión': 0, total: 0 };
+      const cx = padL + slotW * idx + slotW / 2;
+      const bx = cx - barW / 2;
+      const isPrioAct = activePrios.indexOf(p) >= 0;
+
+      if (isPrioAct) {
+        barsHtml += '<rect x="' + (bx - 4).toFixed(1) + '" y="' + (padT - 2) + '" width="' + (barW + 8).toFixed(1) + '" height="' + (plotH + 4) + '" rx="6" fill="rgba(37,99,235,0.10)" stroke="#2563eb" stroke-width="1" />';
+      }
+
+      let acc = 0;
+      stacks.forEach((st) => {
+        const v = row[st.key] || 0;
+        if (v <= 0) return;
+        const yTop = yOf(acc + v);
+        const yBot = yOf(acc);
+        const h = Math.max(3, yBot - yTop);
+        const isSegAct = isPrioAct && activeSemvers.indexOf(st.key) >= 0;
+        const extra = fmtPct(v, total) + ' del total filtrado';
+        barsHtml +=
+          '<rect class="dash-combo-seg is-clickable' + (isSegAct ? ' is-active' : '') + '" ' +
+          'x="' + bx.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + st.color + '" stroke="#fff" stroke-width="1" ' +
+          'data-f-key="prio_semver" data-f-val="' + App.esc(p + '|' + st.key) + '" ' +
+          'data-tip-title="Prioridad ' + App.esc(p) + ' · ' + App.esc(st.key) + '" ' +
+          'data-tip-val="' + v + '" data-tip-pct="' + fmtPct(v, row.total) + '" data-tip-total="' + row.total + '" ' +
+          'data-tip-extra="' + App.esc(extra) + '" />';
+        acc += v;
+      });
+
+      barsHtml += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, yOf(row.total) - 4).toFixed(1) + '" text-anchor="middle" class="dash-svg-val">' + row.total + '</text>';
+      labelsHtml +=
+        '<text x="' + cx.toFixed(1) + '" y="' + (H_SVG - 8) + '" text-anchor="middle" class="dash-svg-axis is-clickable' + (isPrioAct ? ' is-active' : '') + '" ' +
+        'data-f-key="prioridad" data-f-val="' + App.esc(p) + '" ' +
+        'data-tip-title="Prioridad ' + App.esc(p) + '" data-tip-val="' + row.total + '" data-tip-pct="' + fmtPct(row.total, total) + '" data-tip-total="' + total + '">' +
+        App.esc(p) + '</text>';
+    });
+
+    return (
+      '<div class="dash-area-wrap">' +
+        '<svg class="dash-area-svg" viewBox="0 0 ' + W_SVG + ' ' + H_SVG + '" role="img" aria-label="Columnas apiladas de prioridad por impacto de versión SemVer">' +
+          gridHtml + barsHtml + labelsHtml +
+        '</svg>' +
+      '</div>'
+    );
   }
 
   /* ---------- Render de Gráfico de Áreas Apiladas (Situación de cierre acumulada) ---------- */
@@ -1259,6 +1609,20 @@
         currentPage = 1;
         updateView();
       }
+    } else if (key === 'prio_semver') {
+      const parts = String(val).split('|');
+      if (parts.length === 2) {
+        const hasBoth = msState.prioridad.indexOf(parts[0]) >= 0 && msState.semver.indexOf(parts[1]) >= 0;
+        if (hasBoth) {
+          msState.prioridad = msState.prioridad.filter((x) => x !== parts[0]);
+          msState.semver = msState.semver.filter((x) => x !== parts[1]);
+        } else {
+          if (msState.prioridad.indexOf(parts[0]) < 0) msState.prioridad.push(parts[0]);
+          if (msState.semver.indexOf(parts[1]) < 0) msState.semver.push(parts[1]);
+        }
+        currentPage = 1;
+        updateView();
+      }
     } else if (key === 'matriz') {
       const parts = String(val).split('|');
       if (parts.length === 2) {
@@ -1312,6 +1676,10 @@
       $('dashPieEstado').innerHTML = renderStackedAreaSVG(m.byDateSit, m.bySituation, m.total, filters.situacion);
     }
 
+    if ($('dashRibbonAudit')) {
+      $('dashRibbonAudit').innerHTML = renderAuditRibbonSVG(m.byDateAudit, filters.auditoria);
+    }
+
     if ($('dashColTimeline')) {
       const activeDay = filters.from && filters.from === filters.to ? filters.from : '';
       $('dashColTimeline').innerHTML = renderColumnsHTML(m.byDateDev, m.byDate, m.timelineTotal, activeDay, filters.dev);
@@ -1343,36 +1711,32 @@
     }
 
     if ($('dashBarPrioridad')) {
-      const barPrio = [
-        { label: 'Crítica', value: m.byPrioridad['Crítica'], color: '#b91c1c', filterValue: 'Crítica', active: filters.prioridad.indexOf('Crítica') >= 0 },
-        { label: 'Alta', value: m.byPrioridad.Alta, color: '#ea580c', filterValue: 'Alta', active: filters.prioridad.indexOf('Alta') >= 0 },
-        { label: 'Media', value: m.byPrioridad.Media, color: '#d97706', filterValue: 'Media', active: filters.prioridad.indexOf('Media') >= 0 },
-        { label: 'Baja', value: m.byPrioridad.Baja, color: '#16a34a', filterValue: 'Baja', active: filters.prioridad.indexOf('Baja') >= 0 },
-      ];
       const riskPill = (lbl, val) =>
         '<button type="button" class="dash-semver-pill is-clickable' + (filters.riesgo.indexOf(lbl) >= 0 ? ' is-active' : '') + '" ' +
         'data-f-key="riesgo" data-f-val="' + lbl + '" ' +
         'data-tip-title="Riesgo ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.total) + '" data-tip-total="' + m.total + '">' +
         lbl + ': <b>' + val + '</b></button>';
-      const verPill = (lbl, val) =>
+      const verPill = (lbl, val, dotColor) =>
         '<button type="button" class="dash-semver-pill is-clickable' + (filters.semver.indexOf(lbl) >= 0 ? ' is-active' : '') + '" ' +
         'data-f-key="semver" data-f-val="' + lbl + '" ' +
-        'data-tip-title="Versión ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.versionedTotal) + '" data-tip-total="' + m.versionedTotal + '">' +
+        'data-tip-title="Versión ' + lbl + '" data-tip-val="' + val + '" data-tip-pct="' + fmtPct(val, m.total) + '" data-tip-total="' + m.total + '">' +
+        '<span class="dash-dot" style="background:' + dotColor + '; margin-right:4px; vertical-align:middle;"></span>' +
         lbl + ': <b>' + val + '</b></button>';
       const extraHtml =
-        '<div class="dash-semver-box">' +
+        '<div class="dash-semver-box" style="margin-top:8px;">' +
+          '<span class="dash-semver-title">SemVer:</span>' +
+          verPill('Major', m.bySemver.Major, '#7c3aed') +
+          verPill('Minor', m.bySemver.Minor, '#2563eb') +
+          verPill('Patch', m.bySemver.Patch, '#dc2626') +
+          verPill('Sin versión', m.bySemver['Sin versión'] || 0, '#cbd5e1') +
+        '</div>' +
+        '<div class="dash-semver-box" style="margin-top:6px; padding-top:6px;">' +
           '<span class="dash-semver-title">Riesgo:</span>' +
           riskPill('Alto', m.byRiesgo.Alto) +
           riskPill('Medio', m.byRiesgo.Medio) +
           riskPill('Bajo', m.byRiesgo.Bajo) +
-        '</div>' +
-        '<div class="dash-semver-box" style="margin-top:8px; padding-top:8px;">' +
-          '<span class="dash-semver-title">Versiones:</span>' +
-          verPill('Major', m.bySemver.Major) +
-          verPill('Minor', m.bySemver.Minor) +
-          verPill('Patch', m.bySemver.Patch) +
         '</div>';
-      $('dashBarPrioridad').innerHTML = renderBarsHTML(barPrio, m.total, 'prioridad') + extraHtml;
+      $('dashBarPrioridad').innerHTML = renderPrioSemverStackedSVG(m.byPrioSemver, m.total, filters.prioridad, filters.semver) + extraHtml;
     }
 
     if ($('dashBarDevs')) {
